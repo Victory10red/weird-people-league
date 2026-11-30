@@ -3392,10 +3392,10 @@
           el('span', { class: r.drop >= 4 ? 'bad' : 'muted', title: `Best lineup ${f1(r.full)} → ${f1(r.healthy)} without the hurt players`, text: r.drop > 0.05 ? `−${f1(r.drop)} if they sit` : 'no drop' }),
           el('span', { class: r.plShare >= 15 ? 'bad' : 'muted', text: `${Math.round(r.plShare)}% playoff exposure` }));
         row.onclick = () => { raceInjOpen = isOpen ? 0 : r.t.id; renderRace(); };
-        const det = isOpen ? el('div', { class: 'rc-sdet' }, r.atRisk.length ? r.atRisk.map((s) => { const i = INJ[s.p.id];
+        const det = isOpen ? el('div', { class: 'rc-sdet' }, ...(r.atRisk.length ? r.atRisk.map((s) => { const i = INJ[s.p.id];
           return el('div', { class: 'rc-sp' }, el('span', { class: 'nx-slot', text: s.slot }), el('span', { class: 'rc-pn' }, el('b', {}, s.p.name, el('b', { class: 'pl-injb', text: LAB[s.p.inj] })), el('small', { text: `${s.p.pos} · ${s.p.team} · proj ${f1(s.p.v)}` })),
             el('span', { class: 'rc-mus' }, el('span', { class: 'rc-mu' }, i ? `${i.status}${i.part ? ' – ' + i.part : ''}` : s.p.inj.toLowerCase().replace('_', ' ')), i && i.ret ? el('span', { class: 'rc-mu' }, `est. return ${retTxt(i.ret)}`) : null, i && i.note ? el('small', { class: 'pl-note', text: i.note }) : null)); })
-          : [el('p', { class: 'note', text: 'Nobody in the starting lineup has an injury tag.' })]) : null;
+          : [el('p', { class: 'note', text: 'Nobody in the starting lineup has an injury tag.' })])) : null;
         return el('div', {}, row, det); }));
   }
   // the results behind a team's best or worst case (only the ones that change its seed)
