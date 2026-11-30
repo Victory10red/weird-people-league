@@ -3179,45 +3179,54 @@
       const mineP = U.players.filter((p) => p.onTeam === me && (car ? p.pos === 'RB' : p.pos !== 'RB')).sort((a, b) => (b.season ? b.season.pts : 0) - (a.season ? a.season.pts : 0))[0];
       plUTeam = mineP ? mineP.team : teams[0];
     }
-    const kindSeg = el('div', { class: 'seg' }, ...[['car', 'Backfield (carries)'], ['tgt', 'Targets']].map(([v, t]) => { const b = el('button', { type: 'button', 'aria-pressed': String(v === plUKind), text: t }); b.onclick = () => { plUKind = v; renderPlayers(); }; return b; }));
+    const kindSeg = el('div', { class: 'seg' }, ...[['car', 'RB carries'], ['WR', 'WR'], ['TE', 'TE'], ['tgt', 'All targets']].map(([v, t]) => { const b = el('button', { type: 'button', 'aria-pressed': String(v === plUKind), text: t }); b.onclick = () => { plUKind = v; renderPlayers(); }; return b; }));
     const sel = el('select', { class: 'pl-sort', 'aria-label': 'NFL team' }, el('option', { value: 'all', text: 'All 32 teams' }), ...teams.map((t) => el('option', { value: t, text: t })));
     sel.value = plUTeam; sel.onchange = () => { plUTeam = sel.value; store.set('pl-uteam', plUTeam); renderPlayers(); };
     const val = (w) => (car ? w.car || 0 : w.tgt || 0);
     const sznVal = (p) => (p.season ? (car ? p.season.car || 0 : p.season.tgt || 0) : 0);
     const pct = (a, b) => (b ? Math.round(100 * a / b) : null);
     const block = (abbr) => {
-      const ps = byTeam[abbr].filter((p) => (car ? p.pos === 'RB' : true));
+      // carries: share of the team's RB carries. Targets: share of ALL the team's targets (WR + TE + RB),
+      // shown for just WRs, just TEs, or everyone
+      const all = byTeam[abbr].filter((p) => (car ? p.pos === 'RB' : true));
+      const ps = car || plUKind === 'tgt' ? all : all.filter((p) => p.pos === plUKind);
       const got = (p, wk) => { const w = (p.weeks || []).find((x) => x.wk === wk); return w ? val(w) : null; };
-      const tot = wks.map((wk) => ps.reduce((s, p) => s + (got(p, wk) || 0), 0));
-      const last3 = wks.slice(-3), tot3 = last3.reduce((s, wk) => s + ps.reduce((a, p) => a + (got(p, wk) || 0), 0), 0), totS = ps.reduce((s, p) => s + sznVal(p), 0);
+      const wkOf = (p, wk) => (p.weeks || []).find((x) => x.wk === wk) || null;
+      const tot = wks.map((wk) => all.reduce((s, p) => s + (got(p, wk) || 0), 0));
+      const last3 = wks.slice(-3), tot3 = last3.reduce((s, wk) => s + all.reduce((a, p) => a + (got(p, wk) || 0), 0), 0), totS = all.reduce((s, p) => s + sznVal(p), 0);
+      const rec3 = (p) => last3.reduce((s, wk) => s + ((wkOf(p, wk) || {}).rec || 0), 0);
       const rows = ps.map((p) => ({ p, s3: last3.reduce((s, wk) => s + (got(p, wk) || 0), 0), sS: sznVal(p) })).filter((r) => r.s3 > 0 || r.sS > 0)
-        .sort((a, b) => b.s3 - a.s3 || b.sS - a.sS).slice(0, car ? 5 : 8);
+        .sort((a, b) => b.s3 - a.s3 || b.sS - a.sS).slice(0, car ? 5 : plUKind === 'tgt' ? 9 : 6);
       if (!rows.length) return null;
       const share = (a, b) => { const v = pct(a, b); return v == null ? '' : `${v}%`; };
       return el('div', { class: 'us-team' },
-        el('div', { class: 'us-th' }, el('b', { text: abbr }), el('small', { text: car ? 'Running backs: carries and share of the team’s RB carries' : 'Targets and share of the team’s targets (these players)' })),
+        el('div', { class: 'us-th' }, el('b', { text: abbr }), el('small', { text: car ? 'Running backs: carries and share of the team’s RB carries' : `${plUKind === 'tgt' ? 'Everyone' : plUKind + 's'}: targets (catches) and share of the team’s targets` })),
         el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl us-tbl' },
           el('thead', {}, el('tr', {}, el('th', { text: 'Player' }), ...wks.map((wk, i) => el('th', { class: 'n' + (i < wks.length - 3 ? ' wide' : ''), text: `Wk ${wk}` })),
-            el('th', { class: 'n' }, 'Share', el('small', { text: 'last 3' })), el('th', { class: 'n szn' }, 'Share', el('small', { text: 'season' })),
+            el('th', { class: 'n' }, car ? 'Carry share' : 'Target share', el('small', { text: 'last 3' })), el('th', { class: 'n szn' }, car ? 'Carry share' : 'Target share', el('small', { text: 'season' })),
+            ...(car ? [] : [el('th', { class: 'n', title: 'Targets and catches, last 3 games combined' }, 'Tgt / rec', el('small', { text: 'last 3' })), el('th', { class: 'n szn wide', title: 'Catches ÷ targets this season' }, 'Catch %', el('small', { text: 'season' }))]),
             el('th', { class: 'n', title: 'Fantasy points, last 3 games combined' }, 'Pts', el('small', { text: 'last 3' })), el('th', { class: 'n szn', title: 'Total fantasy points this season' }, 'Pts', el('small', { text: 'season' })),
             el('th', { class: 'n wide', text: 'Owner' }))),
           el('tbody', {}, ...rows.map(({ p, s3, sS }) => el('tr', { class: p.onTeam === me ? 'me' : '' },
             el('td', { class: 'pl-nm' }, el('b', { text: p.name }), el('small', {}, car ? 'RB' : p.pos, p.inj && !/ACTIVE|NORMAL/.test(p.inj) ? el('b', { class: 'pl-injb', text: injLetter(p.inj) }) : null)),
-            ...wks.map((wk, i) => { const v = got(p, wk), sh = v != null ? pct(v, tot[i]) : null;
-              return el('td', { class: 'n us-c' + (i < wks.length - 3 ? ' wide' : ''), title: v == null ? 'Bye or didn’t play' : `${v} of ${tot[i]} (${sh}%), ${f1(((p.weeks || []).find((x) => x.wk === wk) || {}).pts || 0)} pts` }, v == null ? '–' : el('b', { text: String(v) }), v != null && sh != null ? el('small', { class: 'us-sh', text: ` ${sh}%` }) : null); }),
+            ...wks.map((wk, i) => { const v = got(p, wk), sh = v != null ? pct(v, tot[i]) : null, w = wkOf(p, wk) || {};
+              return el('td', { class: 'n us-c' + (i < wks.length - 3 ? ' wide' : ''), title: v == null ? 'Bye or didn’t play' : car ? `${v} of ${tot[i]} RB carries (${sh}%), ${w.ruyd || 0} yds, ${f1(w.pts || 0)} pts` : `${v} of ${tot[i]} team targets (${sh}%), ${w.rec || 0} catches for ${w.reyd || 0} yds, ${f1(w.pts || 0)} pts` },
+                v == null ? '–' : el('b', { text: String(v) }), v != null && !car ? el('small', { text: ` (${w.rec || 0})` }) : null, v != null && sh != null ? el('small', { class: 'us-sh', text: ` ${sh}%` }) : null); }),
             el('td', { class: 'n b' }, share(s3, tot3), el('span', { class: 'us-bar' }, el('i', { style: `width:${pct(s3, tot3) || 0}%` }))),
             el('td', { class: 'n szn', text: share(sS, totS) }),
+            ...(car ? [] : [el('td', { class: 'n', text: `${s3} / ${rec3(p)}` }), el('td', { class: 'n szn wide', text: p.season && p.season.tgt ? `${Math.round(100 * (p.season.rec || 0) / p.season.tgt)}%` : '–' })]),
             el('td', { class: 'n b', text: f1(last3.reduce((s, wk) => { const w = (p.weeks || []).find((x) => x.wk === wk); return s + (w ? w.pts || 0 : 0); }, 0)) }),
             el('td', { class: 'n szn b', text: p.season ? f1(p.season.pts) : '–' }),
             el('td', { class: 'n wide' }, p.onTeam ? tm(p.onTeam).owner : el('span', { class: 'good', text: 'Free agent' })))),
-            el('tr', { class: 'us-tot' }, el('td', { text: car ? 'Team RB carries' : 'Team targets' }), ...wks.map((wk, i) => el('td', { class: 'n' + (i < wks.length - 3 ? ' wide' : ''), text: tot[i] ? String(tot[i]) : '–' })),
+            el('tr', { class: 'us-tot' }, el('td', { text: car ? 'Team RB carries' : 'Team targets (all)' }), ...wks.map((wk, i) => el('td', { class: 'n' + (i < wks.length - 3 ? ' wide' : ''), text: tot[i] ? String(tot[i]) : '–' })),
               el('td', { class: 'n', text: String(tot3) }), el('td', { class: 'n szn', text: String(totS) }),
+              ...(car ? [] : [el('td', { class: 'n' }), el('td', { class: 'n szn wide' })]),
               el('td', { class: 'n', text: f1(rows.reduce((s, r) => s + last3.reduce((a, wk) => { const w = (r.p.weeks || []).find((x) => x.wk === wk); return a + (w ? w.pts || 0 : 0); }, 0), 0)) }),
               el('td', { class: 'n szn', text: f1(rows.reduce((s, r) => s + (r.p.season ? r.p.season.pts : 0), 0)) }), el('td', { class: 'n wide' }))))));
     };
     const list = (plUTeam === 'all' ? teams : [plUTeam]).map(block).filter(Boolean);
     host.replaceChildren(el('div', { class: 'pl-tools' }, modeSeg, kindSeg, sel),
-      el('p', { class: 'note', text: car ? 'Each week: carries, then that back’s share of the team’s running back carries. Shares only count the backs listed (fantasy-relevant ones), so they add up to about 100%.' : 'Each week: targets, then share of the targets among these players (WRs, TEs and RBs with fantasy value).' }),
+      el('p', { class: 'note', text: car ? 'Each week: carries, then that back’s share of the team’s running back carries. Shares only count the backs listed (fantasy-relevant ones), so they add up to about 100%.' : 'Each week: targets, catches in parentheses, then his share of all the team’s targets (WRs, TEs and RBs). Shares count the fantasy-relevant players ESPN lists, so deep backups can be missing.' }),
       ...(list.length ? list : [el('p', { class: 'note', text: 'No data for this team.' })]));
   }
   function plInjuries(host) {
