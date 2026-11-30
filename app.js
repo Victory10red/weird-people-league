@@ -3210,7 +3210,7 @@
           el('tbody', {}, ...rows.map(({ p, s3, sS }) => el('tr', { class: p.onTeam === me ? 'me' : '' },
             el('td', { class: 'pl-nm' }, el('b', { text: p.name }), el('small', {}, car ? 'RB' : p.pos, p.inj && !/ACTIVE|NORMAL/.test(p.inj) ? el('b', { class: 'pl-injb', text: injLetter(p.inj) }) : null)),
             ...wks.map((wk, i) => { const v = got(p, wk), sh = v != null ? pct(v, tot[i]) : null, w = wkOf(p, wk) || {};
-              return el('td', { class: 'n us-c' + (i < wks.length - 3 ? ' wide' : ''), title: v == null ? 'Bye or didn’t play' : car ? `${v} of ${tot[i]} RB carries (${sh}%), ${w.ruyd || 0} yds, ${f1(w.pts || 0)} pts` : `${v} of ${tot[i]} team targets (${sh}%), ${w.rec || 0} catches for ${w.reyd || 0} yds, ${f1(w.pts || 0)} pts` },
+              return el('td', { class: 'n us-c' + (i < wks.length - 3 ? ' wide' : ''), title: v == null ? 'Bye or didn’t play' : car ? `${v} of ${tot[i]} RB carries (${sh ?? 0}%) for ${w.ruyd || 0} yds · ${w.tgt || 0} targets, ${w.rec || 0} catches for ${w.reyd || 0} yds · ${f1(w.pts || 0)} pts` : `${v} of ${tot[i]} team targets (${sh}%), ${w.rec || 0} catches for ${w.reyd || 0} yds, ${f1(w.pts || 0)} pts` },
                 v == null ? '–' : el('b', { text: String(v) }), v != null && !car ? el('small', { text: ` (${w.rec || 0})` }) : null, v != null && sh != null ? el('small', { class: 'us-sh', text: ` ${sh}%` }) : null); }),
             el('td', { class: 'n b' }, share(s3, tot3), el('span', { class: 'us-bar' }, el('i', { style: `width:${pct(s3, tot3) || 0}%` }))),
             el('td', { class: 'n szn', text: share(sS, totS) }),
