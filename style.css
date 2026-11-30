@@ -439,7 +439,7 @@ table.cmp td.win { color: var(--good); font-weight: 700; }
   .picker { width: 100%; }
   main.wrap { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .foot { padding-bottom: 8px; }
-  .bnav { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(14px); border-top: 1px solid var(--line); }
+  .bnav { display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(14px); border-top: 1px solid var(--line); }
   .bnav button { display: grid; justify-items: center; gap: 1px; background: none; border: 0; padding: 4px 0; font: 600 10.5px Inter, sans-serif; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .bnav .bi { font-size: 20px; line-height: 1.1; filter: grayscale(1); opacity: .7; transition: transform .15s; }
   .bnav button.on { color: var(--accent); }
@@ -857,3 +857,25 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .us-sh { color: var(--muted); font-size: 11px; }
 .us-bar { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--panel-2); overflow: hidden; } .us-bar i { display: block; height: 100%; background: var(--accent); }
 .us-tot td { font-size: 12px; color: var(--muted); font-weight: 600; border-top: 2px solid var(--line); }
+
+/* Playoffs tab */
+@media (max-width: 700px) { .bnav { grid-template-columns: repeat(6, 1fr); } .bnav button { font-size: 10px; } }
+.rc-chip { display: inline-block; font: 700 11px Inter, sans-serif; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--panel-2); }
+.rc-chip.good { background: color-mix(in srgb, var(--good) 18%, var(--panel)); color: var(--good); }
+.rc-chip.bad { background: color-mix(in srgb, var(--bad) 15%, var(--panel)); color: var(--bad); }
+.rc-chip.ok { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
+.rc-chip.warn { background: color-mix(in srgb, #eab308 20%, var(--panel)); color: #a16207; }
+.rc-big { display: flex; flex-wrap: wrap; gap: 18px; margin: 6px 0 8px; } .rc-big b { display: block; font: 600 28px Oswald, Inter, sans-serif; } .rc-big small { color: var(--muted); font-size: 12px; }
+.rc-paths { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; } .rc-path { padding: 8px 12px; border-radius: 10px; background: var(--panel-2); display: grid; text-align: center; min-width: 84px; }
+.rc-path span { font-size: 12px; color: var(--muted); } .rc-path b { font: 600 20px Oswald, Inter, sans-serif; } .rc-path b.up { color: var(--good); } .rc-path b.down { color: var(--bad); }
+.rc-root { margin-top: 8px; font-size: 13.5px; } .rc-root small { color: var(--muted); font-size: 12px; } .rc-root ul { margin: 4px 0 0; padding-left: 18px; }
+.rc-tbl tr.me > td { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); } .rc-tbl tr.cut > td { border-bottom: 2px dashed var(--accent); }
+.rc-tbl td.good { color: var(--good); font-weight: 600; } .rc-tbl td.bad { color: var(--bad); }
+.rc-tbl > thead > tr > th:nth-child(2), .rc-tbl > tbody > tr > td:nth-child(2) { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+.rc-game { padding: 10px 0; border-bottom: 1px solid var(--line); } .rc-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+.rc-side { display: grid; text-align: center; gap: 1px; } .rc-side.me b { color: var(--accent); } .rc-side small { font-size: 11.5px; } .rc-pts { font: 600 24px Oswald, Inter, sans-serif; }
+.rc-vs { color: var(--muted); font-size: 12px; } .rc-more { display: block; margin: 6px auto 0; font-size: 12.5px; }
+.rc-lus { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 8px; } .rc-lu > small { font-weight: 600; color: var(--muted); }
+.rc-pr { display: grid; grid-template-columns: 40px 1fr auto; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; } .rc-pr.zero .nx-p { color: var(--bad); }
+.rc-pn b { display: block; font-size: 13px; } .rc-pn small { color: var(--muted); font-size: 11px; } .rc-bn { display: block; margin-top: 4px; font-size: 11.5px; }
+@media (max-width: 620px) { .rc-lus { grid-template-columns: 1fr; } }

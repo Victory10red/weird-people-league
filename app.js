@@ -16,7 +16,7 @@
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
   };
-  const TABS = ['team', 'week', 'talk', 'play', 'league'];
+  const TABS = ['team', 'week', 'talk', 'play', 'league', 'race'];
   const LVIEWS = ['standings', 'players', 'playoffs', 'moves', 'draft', 'history'];
 
   let D = null, LIVE = null, T = {};
@@ -3273,6 +3273,114 @@
         }))))),
       el('p', { class: 'note', text: 'Names show who has them in our league. Green “FA” means available on the wire. From ESPN’s team depth charts.' }));
   }
+  // ---------- Playoffs tab: the race for the playoffs, from every player's projection ----------
+  let RACE = null, raceAt = 0, raceModel = null, raceKey = '', raceOpen = {};
+  async function raceLoad() {
+    if (RACE && Date.now() - raceAt < 10 * 60000) return;
+    raceAt = Date.now();
+    try { RACE = await getJSON('/api/players?k=race'); } catch (e) { RACE = { error: e.message }; }
+    if (tab === 'race') renderRace();
+  }
+  function raceBuild() {
+    const L = D.league, spots = L.playoff_teams || 6, byes = spots === 6 ? 2 : 0, sd = L.sd || 25;
+    const irs = new Set(Object.values(D.rosters).flat().filter((r) => r.slot === 'IR').map((r) => r.pid));
+    const lineups = {}; // wk -> teamId -> bestLineup
+    for (const w of RACE.weeks) {
+      lineups[w] = {};
+      for (const t of D.teams) {
+        const ps = RACE.players.filter((p) => p.onTeam === t.id && !irs.has(p.id)).map((p) => { const bye = RACE.opp[w] && Object.keys(RACE.opp[w]).length && !RACE.opp[w][p.team]; return { ...p, bye, v: bye ? 0 : p.proj[w] || 0 }; });
+        lineups[w][t.id] = RaceModel.bestLineup(ps);
+      }
+    }
+    const games = [];
+    // this week, if it isn't in the standings yet: live odds
+    if (LIVE && LIVE.week === L.week && RACE.cur === L.week) for (const g of LIVE.games) games.push({ wk: L.week, h: g.h.id, a: g.a.id, mh: g.h.exp, ma: g.a.exp, live: true, p: g.done ? (g.h.pts > g.a.pts ? 1 : 0) : g.hwin });
+    for (const w of RACE.weeks) {
+      const seen = new Set();
+      for (const s of D.sched || []) {
+        if (s.wk !== w || s.opp == null) continue; const k = [s.id, s.opp].sort().join('-'); if (seen.has(k)) continue; seen.add(k);
+        games.push({ wk: w, h: s.id, a: s.opp, mh: lineups[w][s.id] ? lineups[w][s.id].total : 0, ma: lineups[w][s.opp] ? lineups[w][s.opp].total : 0 });
+      }
+    }
+    const model = RaceModel.run({ teams: D.teams.map((t) => ({ id: t.id, w: t.w, l: t.l, pf: t.pf })), games, spots, byes, sd, N: 20000 });
+    return { model, lineups, spots, byes, games };
+  }
+  const RSTAT = { clinched: ['Clinched', 'good'], out: ['Eliminated', 'bad'], control: ['Controls own fate', 'ok'], help: ['Needs help', 'warn'] };
+  function renderRace() {
+    const host = $('#race-body');
+    raceLoad();
+    if (!RACE) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: 'Loading every player’s projections for the rest of the season…' })));
+    if (RACE.error) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: RACE.error })));
+    if (!RACE.weeks.length && !(LIVE && LIVE.week === D.league.week)) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: 'The regular season is over. The bracket is in League › Playoffs.' })));
+    const key = `${RACE.at}|${LIVE ? LIVE.at : ''}|${D.updated}`;
+    if (key !== raceKey) { raceModel = raceBuild(); raceKey = key; }
+    const { model, lineups, spots, byes, games } = raceModel;
+    const me = ME || team, mine = model.teams[me];
+    const ord1 = (n) => ord(n);
+    const pctT = (v) => (v >= 99.95 ? '100%' : v > 0 && v < 0.5 ? '<1%' : `${Math.round(v)}%`);
+    const wkTxt = [...new Set(games.map((g) => g.wk))].map((w) => `week ${w}${games.some((g) => g.wk === w && g.live) ? ' (in progress)' : ''}`).join(', ');
+    const head = el('div', { class: 'card' }, el('div', { class: 'row-head' }, el('h3', { text: 'Playoff race' }), el('span', { class: 'pill', text: `Top ${spots} make it${byes ? `, top ${byes} get a bye` : ''}` })),
+      el('p', { class: 'note', text: `What’s left: ${wkTxt}. Each future game uses ESPN’s projection for every player on both rosters, set into each team’s best lineup (byes count as zero), then the rest of the season is played out ${model.N.toLocaleString()} times. Best and worst case come from checking every possible win/loss combination, with ties broken by points (projected).` }));
+    // your path
+    let path = null;
+    if (mine && T[me]) {
+      const st = RSTAT[mine.status];
+      const n = mine.games, P = mine.paths;
+      const pathRows = [];
+      for (let k = n; k >= 0; k--) if (P[k] != null) pathRows.push(el('div', { class: 'rc-path' }, el('span', { text: k === n ? (n === 1 ? 'Win' : 'Win out') : k === 0 ? (n === 1 ? 'Lose' : 'Lose out') : `Win ${k} of ${n}` }), el('b', { class: P[k] >= 70 ? 'up' : P[k] <= 30 ? 'down' : '', text: pctT(P[k]) })));
+      const sentence = mine.status === 'clinched' ? `You’re in. Worst case you’re the ${ord1(mine.worst)} seed${mine.best <= byes ? `, best case the ${ord1(mine.best)} seed${byes && mine.best <= byes ? ' with a bye' : ''}` : ''}.`
+        : mine.status === 'out' ? `You can’t get to ${ord1(spots)} anymore, even in the best case (${ord1(mine.best)}).`
+        : mine.status === 'control' ? `Win out and you’re in, no matter what anyone else does (worst you’d be is ${ord1(mine.winOutWorst)}). Best case: ${ord1(mine.best)}. Worst case: ${ord1(mine.worst)}.`
+        : `Even winning out you could miss (you could be as low as ${ord1(mine.winOutWorst)}), so you need help. Best case: ${ord1(mine.best)}. Worst case: ${ord1(mine.worst)}.`;
+      path = el('div', { class: 'card rc-mine' },
+        el('div', { class: 'row-head' }, el('h3', { text: `${T[me].owner}’s path` }), el('span', { class: 'rc-chip ' + st[1], text: st[0] })),
+        el('div', { class: 'rc-big' }, el('div', {}, el('b', { text: pctT(mine.odds) }), el('small', { text: 'to make the playoffs' })), byes ? el('div', {}, el('b', { text: pctT(mine.bye) }), el('small', { text: 'to get a bye' })) : null,
+          el('div', {}, el('b', { text: `${ord1(mine.best)}–${ord1(mine.worst)}` }), el('small', { text: 'best to worst seed' }))),
+        el('p', { text: sentence }),
+        n ? el('div', { class: 'rc-paths' }, ...pathRows) : null,
+        mine.root.length ? el('div', { class: 'rc-root' }, el('small', { text: 'Root for' }), el('ul', {}, ...mine.root.map((r) => el('li', {}, el('b', { text: tm(r.want).owner }), ` over ${tm(r.over).owner} in week ${r.wk}`, el('span', { class: 'muted', text: ` (your odds swing ${Math.round(r.delta)} pts)` }))))) : null);
+    }
+    // everyone
+    const order = [...D.teams].sort((a, b) => (a.seed || 99) - (b.seed || 99));
+    const tbl = el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl rc-tbl' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'Now' }), el('th', { text: 'Team' }), el('th', { class: 'n', text: 'Record' }), el('th', { class: 'n wide', text: 'Pts for' }),
+        el('th', { class: 'n' }, 'Playoffs', el('small', { text: 'odds' })), byes ? el('th', { class: 'n wide' }, 'Bye', el('small', { text: 'odds' })) : null,
+        el('th', { class: 'n' }, 'Best', el('small', { text: 'case' })), el('th', { class: 'n' }, 'Worst', el('small', { text: 'case' })),
+        el('th', { class: 'n wide' }, 'Win out', el('small', { text: 'odds' })), el('th', { class: 'n wide' }, 'Lose out', el('small', { text: 'odds' })), el('th', { text: 'Status' }))),
+      el('tbody', {}, ...order.map((t) => { const x = model.teams[t.id], st = RSTAT[x.status];
+        return el('tr', { class: (t.id === me ? 'me ' : '') + (t.seed === spots ? 'cut' : '') },
+          el('td', { class: 'n muted', text: t.seed ? ord1(t.seed) : '' }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
+          el('td', { class: 'n', text: `${t.w}-${t.l}` }), el('td', { class: 'n wide', text: f1(t.pf) }),
+          el('td', { class: 'n b' }, pctT(x.odds), el('span', { class: 'us-bar' }, el('i', { style: `width:${Math.round(x.odds)}%` }))), byes ? el('td', { class: 'n wide', text: pctT(x.bye) }) : null,
+          el('td', { class: 'n' + (x.best <= spots ? ' good' : ' bad'), text: ord1(x.best) }), el('td', { class: 'n' + (x.worst <= spots ? ' good' : ' bad'), text: ord1(x.worst) }),
+          el('td', { class: 'n wide', text: x.games ? pctT(x.paths[x.games]) : '–' }), el('td', { class: 'n wide', text: x.games ? pctT(x.paths[0]) : '–' }),
+          el('td', {}, el('span', { class: 'rc-chip ' + st[1], text: st[0] })));
+      }))));
+    const all = el('div', { class: 'card' }, el('h3', { text: 'Everyone’s outlook' }), tbl,
+      el('p', { class: 'note', text: `Best/worst case = highest and lowest seed possible across every combination of results. “Controls own fate” = wins out and is in no matter what. The line under the ${ord1(spots)} seed is the cut.` }));
+    // the games, with every player
+    const weeksL = [...new Set(games.map((g) => g.wk))];
+    const gameCards = weeksL.map((w) => {
+      const gs = model.games.filter((g) => g.wk === w);
+      return el('div', { class: 'card' }, el('h3', { text: `Week ${w}${gs.some((g) => g.live) ? ' (in progress, live odds)' : ' matchups'}` }),
+        ...gs.map((g) => {
+          const k = `${w}-${g.h}-${g.a}`, open = !!raceOpen[k], hp = Math.round(100 * g.hwin);
+          const sw = (id) => { const s = g.swing[id]; return s ? `win: ${pctT(s.win)} · lose: ${pctT(s.lose)}` : ''; };
+          const side = (id, pts, p) => el('div', { class: 'rc-side' + (id === me ? ' me' : '') }, el('b', { text: tm(id).owner }), el('span', { class: 'rc-pts', text: f1(pts) }), el('small', { text: `${p}% to win` }), el('small', { class: 'muted', text: `Playoff odds if they ${sw(id)}` }));
+          const btn = g.live ? null : el('button', { class: 'linkbtn rc-more', type: 'button', text: open ? 'Hide lineups ▴' : 'Every player ▾' });
+          if (btn) btn.onclick = () => { raceOpen[k] = !open; renderRace(); };
+          const lu = (id) => { const L = lineups[w] && lineups[w][id]; if (!L) return null; const opp = RACE.opp[w] || {};
+            return el('div', { class: 'rc-lu' }, el('small', { text: tm(id).name }),
+              ...L.slots.map((s) => el('div', { class: 'rc-pr' + (s.p && s.p.v === 0 ? ' zero' : '') }, el('span', { class: 'nx-slot', text: s.slot }),
+                el('span', { class: 'rc-pn' }, el('b', { text: s.p ? s.p.name : 'Empty' }), s.p ? el('small', { text: `${s.p.team} ${opp[s.p.team] ? (opp[s.p.team].home ? 'vs ' : '@ ') + opp[s.p.team].opp : 'BYE'}${s.p.inj && !/ACTIVE|NORMAL/.test(s.p.inj) ? ' · ' + injLetter(s.p.inj) : ''}` }) : null),
+                el('span', { class: 'nx-p', text: s.p ? (s.p.bye ? 'BYE' : f1(s.p.v)) : '–' }))),
+              L.bench.filter((p) => p.v > 0).length ? el('small', { class: 'muted rc-bn', text: `Bench: ${L.bench.filter((p) => p.v > 0).sort((a, b) => b.v - a.v).slice(0, 4).map((p) => `${p.name} ${f1(p.v)}`).join(', ')}` }) : null); };
+          return el('div', { class: 'rc-game' }, el('div', { class: 'rc-row' }, side(g.h, g.mh, hp), el('span', { class: 'rc-vs', text: 'vs' }), side(g.a, g.ma, 100 - hp)), btn,
+            open ? el('div', { class: 'rc-lus' }, lu(g.h), lu(g.a)) : null);
+        }));
+    });
+    host.replaceChildren(...[head, path, all, ...gameCards].filter(Boolean));
+  }
   function renderLeagueTab() {
     $$('#lsubnav button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lv === leagueView)));
     $$('#league .lview').forEach((v) => { v.hidden = v.dataset.lv !== leagueView; });
@@ -3281,7 +3389,7 @@
   function renderAll() {
     if (!D) return;
     renderHeader();
-    const fns = { team: renderTeam, week: renderWeek, league: renderLeagueTab, play: renderPlay, talk: renderTalk };
+    const fns = { team: renderTeam, week: renderWeek, league: renderLeagueTab, play: renderPlay, talk: renderTalk, race: renderRace };
     try { fns[tab](); } catch (e) { console.error(e); }
   }
   function show(t, keepScroll) {
