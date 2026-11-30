@@ -3347,7 +3347,7 @@
         })))));
     // fantasy playoff schedule
     const PW = (RACE.poWeeks || []).filter((w) => RACE.po && RACE.po[w] && Object.keys(RACE.po[w]).length);
-    if (!PW.length) return [powerCard];
+    if (!PW.length) return [raceInjuryCard(powerLU, me)];
     const rate = (pos, nfl, w) => { const o = RACE.po[w][nfl]; if (!o) return { bye: true }; const tbl = D.oprk && D.oprk[POSID[pos]]; const v = tbl ? tbl[o.oppId] : null; return { o, rank: v ? v[1] : null, avg: v ? v[0] : null }; };
     const teamSched = D.teams.map((t) => {
       const starters = powerLU[t.id].slots.filter((s) => s.p).map((s) => ({ slot: s.slot, p: s.p, wk: PW.map((w) => rate(s.p.pos, s.p.team, w)) }));
@@ -3368,7 +3368,7 @@
         row.onclick = () => { raceSchedOpen = open ? 0 : r.t.id; renderRace(); };
         return el('div', {}, row, open ? el('div', { class: 'rc-sdet' }, ...r.starters.map((s) => el('div', { class: 'rc-sp' }, el('span', { class: 'nx-slot', text: s.slot }), el('span', { class: 'rc-pn' }, el('b', { text: s.p.name }), el('small', { text: `${s.p.pos} · ${s.p.team}` })),
           el('span', { class: 'rc-mus' }, ...s.wk.map((x, j) => chip(x, PW[j])))))) : null); }));
-    return [powerCard, schedCard, raceInjuryCard(powerLU, me)];
+    return [schedCard, raceInjuryCard(powerLU, me)];
   }
   // how much of each team's next game and playoff run rides on players who are hurt
   let raceInjOpen = null;
@@ -3547,7 +3547,7 @@
         cols = [el('div', { class: 'br-col' }, el('div', { class: 'br-h', text: 'Semifinals' }), a.el, b.el), el('div', { class: 'br-col' }, el('div', { class: 'br-h', text: 'Championship' }), el('div', { class: 'br-game' }, slot(a.win, pf), slot(b.win, 1 - pf)), el('div', { class: 'rc-champ', text: `🏆 ${tm(seedOf[champ].id).owner}` }))];
       }
       bracketCard = el('div', { class: 'card' + (what ? ' rc-what active' : '') }, el('h3', { text: what ? 'Projected bracket (with your what-ifs)' : 'Projected bracket' }),
-        el('p', { class: 'note', text: `The most likely team at each seed${what ? ' given the winners you picked' : ''}. Each game’s percentage comes from the two teams’ playoff power ratings; the favorite moves on. Title odds overall account for every way the bracket could go.` }),
+        el('p', { class: 'note', text: `The most likely team at each seed${what ? ' given the winners you picked' : ''}. Each game’s percentage compares the two teams’ projected strength (best lineup from ESPN’s rest-of-season projections); the favorite moves on. Title odds overall account for every way the bracket could go.` }),
         el('div', { class: 'pl-wrap' }, el('div', { class: 'br-grid rc-br' + (spots === 4 ? ' two' : '') }, ...cols)));
     }
     host.replaceChildren(...[head, whatCard, bracketCard, path, all, ...raceCards(model, power, powerLU, spots, me, dlt), ...gameCards].filter(Boolean));
