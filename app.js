@@ -3323,6 +3323,8 @@
     const me = ME || team, mine = model.teams[me];
     const ord1 = (n) => ord(n);
     const pctT = (v) => (v >= 99.95 ? '100%' : v > 0 && v < 0.5 ? '<1%' : `${Math.round(v)}%`);
+    // only a clinched team shows 100%, only an eliminated one 0%
+    const oddsT = (x) => (x.status === 'clinched' || x.status === 'clinchedbye' ? '100%' : x.status === 'out' ? '0%' : x.odds >= 99.5 ? '>99%' : x.odds < 0.5 ? '<1%' : `${Math.round(x.odds)}%`);
     const wkTxt = [...new Set(games.map((g) => g.wk))].map((w) => `week ${w}${games.some((g) => g.wk === w && g.live) ? ' (in progress)' : ''}`).join(', ');
     const head = el('div', { class: 'card' }, el('div', { class: 'row-head' }, el('h3', { text: 'Playoff race' }), el('span', { class: 'pill', text: `Top ${spots} make it${byes ? `, top ${byes} get a bye` : ''}` })),
       el('p', { class: 'note', text: `What’s left: ${wkTxt}. Each future game uses ESPN’s projection for every player on both rosters, set into each team’s best lineup (byes count as zero), then the rest of the season is played out ${model.N.toLocaleString()} times. Best and worst case come from checking every possible win/loss combination, with ties broken by points (projected).` }));
@@ -3339,7 +3341,7 @@
         : `Even winning out you could miss (you could be as low as ${ord1(mine.winOutWorst)}), so you need help. Best case: ${ord1(mine.best)}. Worst case: ${ord1(mine.worst)}.`;
       path = el('div', { class: 'card rc-mine' },
         el('div', { class: 'row-head' }, el('h3', { text: `${T[me].owner}’s path` }), el('span', { class: 'rc-chip ' + st[1], text: st[0] })),
-        el('div', { class: 'rc-big' }, el('div', {}, el('b', { text: pctT(mine.odds) }), el('small', { text: 'to make the playoffs' })), byes ? el('div', {}, el('b', { text: pctT(mine.bye) }), el('small', { text: 'to get a bye' })) : null,
+        el('div', { class: 'rc-big' }, el('div', {}, el('b', { text: oddsT(mine) }), el('small', { text: 'to make the playoffs' })), byes ? el('div', {}, el('b', { text: pctT(mine.bye) }), el('small', { text: 'to get a bye' })) : null,
           el('div', {}, el('b', { text: `${ord1(mine.best)}–${ord1(mine.worst)}` }), el('small', { text: 'best to worst seed' }))),
         el('p', { text: sentence }),
         n ? el('div', { class: 'rc-paths' }, ...pathRows) : null,
@@ -3356,7 +3358,7 @@
         return el('tr', { class: (t.id === me ? 'me ' : '') + (t.seed === spots ? 'cut' : '') },
           el('td', { class: 'n muted', text: t.seed ? ord1(t.seed) : '' }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
           el('td', { class: 'n', text: `${t.w}-${t.l}` }), el('td', { class: 'n wide', text: f1(t.pf) }),
-          el('td', { class: 'n b' }, pctT(x.odds), el('span', { class: 'us-bar' }, el('i', { style: `width:${Math.round(x.odds)}%` }))), byes ? el('td', { class: 'n wide', text: pctT(x.bye) }) : null,
+          el('td', { class: 'n b' }, oddsT(x), el('span', { class: 'us-bar' }, el('i', { style: `width:${Math.round(x.odds)}%` }))), byes ? el('td', { class: 'n wide', text: pctT(x.bye) }) : null,
           el('td', { class: 'n' + (x.best <= spots ? ' good' : ' bad'), text: ord1(x.best) }), el('td', { class: 'n' + (x.worst <= spots ? ' good' : ' bad'), text: ord1(x.worst) }),
           el('td', { class: 'n wide', text: x.games ? pctT(x.paths[x.games]) : '–' }), el('td', { class: 'n wide', text: x.games ? pctT(x.paths[0]) : '–' }),
           el('td', {}, el('span', { class: 'rc-chip ' + st[1], text: st[0] })));
