@@ -3288,7 +3288,11 @@
     for (const w of RACE.weeks) {
       lineups[w] = {};
       for (const t of D.teams) {
-        const ps = RACE.players.filter((p) => p.onTeam === t.id && !irs.has(p.id)).map((p) => { const bye = RACE.opp[w] && Object.keys(RACE.opp[w]).length && !RACE.opp[w][p.team]; return { ...p, bye, v: bye ? 0 : p.proj[w] || 0 }; });
+        // ESPN's future projections ignore injury status: out = 0 next week (half the week after), IR = 0,
+        // doubtful 30% and questionable 85% next week
+        const first = w === RACE.weeks[0];
+        const hurt = (p) => { const s = p.inj || ''; if (/INJURY_RESERVE|SUSPENSION/.test(s)) return 0; if (s === 'OUT') return first ? 0 : 0.5; if (s === 'DOUBTFUL') return first ? 0.3 : 0.8; if (s === 'QUESTIONABLE') return first ? 0.85 : 1; return 1; };
+        const ps = RACE.players.filter((p) => p.onTeam === t.id && !irs.has(p.id)).map((p) => { const bye = RACE.opp[w] && Object.keys(RACE.opp[w]).length && !RACE.opp[w][p.team]; return { ...p, bye, v: bye ? 0 : Math.round((p.proj[w] || 0) * hurt(p) * 10) / 10 }; });
         lineups[w][t.id] = RaceModel.bestLineup(ps);
       }
     }
@@ -3305,7 +3309,7 @@
     const model = RaceModel.run({ teams: D.teams.map((t) => ({ id: t.id, w: t.w, l: t.l, pf: t.pf })), games, spots, byes, sd, N: 20000 });
     return { model, lineups, spots, byes, games };
   }
-  const RSTAT = { clinched: ['Clinched', 'good'], out: ['Eliminated', 'bad'], control: ['Controls own fate', 'ok'], help: ['Needs help', 'warn'] };
+  const RSTAT = { clinchedbye: ['Clinched a bye', 'good'], clinched: ['Clinched', 'good'], out: ['Eliminated', 'bad'], control: ['Controls own fate', 'ok'], help: ['Needs help', 'warn'] };
   function renderRace() {
     const host = $('#race-body');
     raceLoad();
@@ -3315,6 +3319,7 @@
     const key = `${RACE.at}|${LIVE ? LIVE.at : ''}|${D.updated}`;
     if (key !== raceKey) { raceModel = raceBuild(); raceKey = key; }
     const { model, lineups, spots, byes, games } = raceModel;
+    for (const x of Object.values(model.teams)) { if (x.status === 'clinched' && byes && x.worst <= byes) x.status = 'clinchedbye'; if (x.status === 'out') x.odds = 0; if (x.status === 'clinched' || x.status === 'clinchedbye') x.odds = 100; if (x.status === 'clinchedbye') x.bye = 100; if (byes && x.best > byes) x.bye = 0; }
     const me = ME || team, mine = model.teams[me];
     const ord1 = (n) => ord(n);
     const pctT = (v) => (v >= 99.95 ? '100%' : v > 0 && v < 0.5 ? '<1%' : `${Math.round(v)}%`);
@@ -3328,7 +3333,7 @@
       const n = mine.games, P = mine.paths;
       const pathRows = [];
       for (let k = n; k >= 0; k--) if (P[k] != null) pathRows.push(el('div', { class: 'rc-path' }, el('span', { text: k === n ? (n === 1 ? 'Win' : 'Win out') : k === 0 ? (n === 1 ? 'Lose' : 'Lose out') : `Win ${k} of ${n}` }), el('b', { class: P[k] >= 70 ? 'up' : P[k] <= 30 ? 'down' : '', text: pctT(P[k]) })));
-      const sentence = mine.status === 'clinched' ? `You’re in. Worst case you’re the ${ord1(mine.worst)} seed${mine.best <= byes ? `, best case the ${ord1(mine.best)} seed${byes && mine.best <= byes ? ' with a bye' : ''}` : ''}.`
+      const sentence = mine.status === 'clinchedbye' ? `You’ve locked up a top-${byes} seed and the first-round bye. Best case ${ord1(mine.best)}, worst case ${ord1(mine.worst)}.` : mine.status === 'clinched' ? `You’re in. Worst case you’re the ${ord1(mine.worst)} seed${mine.best <= byes ? `, best case the ${ord1(mine.best)} seed${byes && mine.best <= byes ? ' with a bye' : ''}` : ''}.`
         : mine.status === 'out' ? `You can’t get to ${ord1(spots)} anymore, even in the best case (${ord1(mine.best)}).`
         : mine.status === 'control' ? `Win out and you’re in, no matter what anyone else does (worst you’d be is ${ord1(mine.winOutWorst)}). Best case: ${ord1(mine.best)}. Worst case: ${ord1(mine.worst)}.`
         : `Even winning out you could miss (you could be as low as ${ord1(mine.winOutWorst)}), so you need help. Best case: ${ord1(mine.best)}. Worst case: ${ord1(mine.worst)}.`;
