@@ -3274,7 +3274,7 @@
       el('p', { class: 'note', text: 'Names show who has them in our league. Green “FA” means available on the wire. From ESPN’s team depth charts.' }));
   }
   // ---------- Playoffs tab: the race for the playoffs, from every player's projection ----------
-  let RACE = null, raceAt = 0, raceModel = null, raceKey = '', raceOpen = {};
+  let RACE = null, raceAt = 0, raceModel = null, raceKey = '', raceOpen = {}, raceRow = null;
   async function raceLoad() {
     if (RACE && Date.now() - raceAt < 10 * 60000) return;
     raceAt = Date.now();
@@ -3308,6 +3308,17 @@
     }
     const model = RaceModel.run({ teams: D.teams.map((t) => ({ id: t.id, w: t.w, l: t.l, pf: t.pf })), games, spots, byes, sd, N: 20000 });
     return { model, lineups, spots, byes, games };
+  }
+  // the results behind a team's best or worst case (only the ones that change its seed)
+  function raceScen(id, x, which, spots) {
+    const list = (which === 'best' ? x.bestScen : x.worstScen).filter((r) => r.matters);
+    const seed = which === 'best' ? x.best : x.worst;
+    const head = which === 'best' ? `Best case: ${ord(seed)}${seed <= spots ? '' : ' (still out)'}` : `Worst case: ${ord(seed)}${seed <= spots ? ' (still in)' : ''}`;
+    const lab = (r) => (r.mine ? (r.winner === id ? `beats ${tm(r.loser).owner}` : `loses to ${tm(r.winner).owner}`) : `${tm(r.winner).owner} over ${tm(r.loser).owner}`);
+    return el('div', { class: 'rc-scen ' + which }, el('b', { text: head }),
+      list.length ? el('ul', {}, ...list.map((r) => el('li', { class: r.mine ? 'mine' : '' }, el('span', { class: 'muted', text: `Wk ${r.wk} ` }), r.mine ? el('b', { text: lab(r) }) : lab(r))))
+        : el('p', { class: 'note', text: 'No other result changes it.' }),
+      el('small', { class: 'muted', text: which === 'best' ? 'Root for these.' : 'What would do it.' }));
   }
   const RSTAT = { clinchedbye: ['Clinched a bye', 'good'], clinched: ['Clinched', 'good'], out: ['Eliminated', 'bad'], control: ['Controls own fate', 'ok'], help: ['Needs help', 'warn'] };
   function renderRace() {
@@ -3345,7 +3356,8 @@
           el('div', {}, el('b', { text: `${ord1(mine.best)}–${ord1(mine.worst)}` }), el('small', { text: 'best to worst seed' }))),
         el('p', { text: sentence }),
         n ? el('div', { class: 'rc-paths' }, ...pathRows) : null,
-        mine.root.length ? el('div', { class: 'rc-root' }, el('small', { text: 'Root for' }), el('ul', {}, ...mine.root.map((r) => el('li', {}, el('b', { text: tm(r.want).owner }), ` over ${tm(r.over).owner} in week ${r.wk}`, el('span', { class: 'muted', text: ` (your odds swing ${Math.round(r.delta)} pts)` }))))) : null);
+        el('div', { class: 'rc-scens' }, raceScen(me, mine, 'best', spots), raceScen(me, mine, 'worst', spots)),
+        mine.root.length ? el('div', { class: 'rc-root' }, el('small', { text: 'Biggest swing games for you' }), el('ul', {}, ...mine.root.map((r) => el('li', {}, el('b', { text: tm(r.want).owner }), ` over ${tm(r.over).owner} in week ${r.wk}`, el('span', { class: 'muted', text: ` (your odds swing ${Math.round(r.delta)} pts)` }))))) : null);
     }
     // everyone
     const order = [...D.teams].sort((a, b) => (a.seed || 99) - (b.seed || 99));
@@ -3355,16 +3367,21 @@
         el('th', { class: 'n' }, 'Best', el('small', { text: 'case' })), el('th', { class: 'n' }, 'Worst', el('small', { text: 'case' })),
         el('th', { class: 'n wide' }, 'Win out', el('small', { text: 'odds' })), el('th', { class: 'n wide' }, 'Lose out', el('small', { text: 'odds' })), el('th', { text: 'Status' }))),
       el('tbody', {}, ...order.map((t) => { const x = model.teams[t.id], st = RSTAT[x.status];
-        return el('tr', { class: (t.id === me ? 'me ' : '') + (t.seed === spots ? 'cut' : '') },
+        const tr = el('tr', { class: 'rc-row-t ' + (t.id === me ? 'me ' : '') + (t.seed === spots ? 'cut ' : '') + (raceRow === t.id ? 'open' : ''), title: 'Tap for best and worst case' },
           el('td', { class: 'n muted', text: t.seed ? ord1(t.seed) : '' }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
           el('td', { class: 'n', text: `${t.w}-${t.l}` }), el('td', { class: 'n wide', text: f1(t.pf) }),
           el('td', { class: 'n b' }, oddsT(x), el('span', { class: 'us-bar' }, el('i', { style: `width:${Math.round(x.odds)}%` }))), byes ? el('td', { class: 'n wide', text: pctT(x.bye) }) : null,
           el('td', { class: 'n' + (x.best <= spots ? ' good' : ' bad'), text: ord1(x.best) }), el('td', { class: 'n' + (x.worst <= spots ? ' good' : ' bad'), text: ord1(x.worst) }),
           el('td', { class: 'n wide', text: x.games ? pctT(x.paths[x.games]) : '–' }), el('td', { class: 'n wide', text: x.games ? pctT(x.paths[0]) : '–' }),
           el('td', {}, el('span', { class: 'rc-chip ' + st[1], text: st[0] })));
-      }))));
+        tr.onclick = () => { raceRow = raceRow === t.id ? null : t.id; renderRace(); };
+        if (raceRow !== t.id) return [tr];
+        const det = el('tr', { class: 'rc-det' }, el('td', { colspan: '11' }, el('div', { class: 'rc-scens' }, raceScen(t.id, x, 'best', spots), raceScen(t.id, x, 'worst', spots)),
+          x.root.length ? el('p', { class: 'note' }, 'Biggest swing games: ', x.root.map((r) => `${tm(r.want).owner} over ${tm(r.over).owner} (wk ${r.wk}, ±${Math.round(r.delta)})`).join(' · ')) : null));
+        return [tr, det];
+      }).flat())));
     const all = el('div', { class: 'card' }, el('h3', { text: 'Everyone’s outlook' }), tbl,
-      el('p', { class: 'note', text: `Best/worst case = highest and lowest seed possible across every combination of results. “Controls own fate” = wins out and is in no matter what. The line under the ${ord1(spots)} seed is the cut.` }));
+      el('p', { class: 'note', text: `Tap a team for the results behind its best and worst case. Best/worst case = highest and lowest seed possible across every combination of results. “Controls own fate” = wins out and is in no matter what. The line under the ${ord1(spots)} seed is the cut.` }));
     // the games, with every player
     const weeksL = [...new Set(games.map((g) => g.wk))];
     const gameCards = weeksL.map((w) => {

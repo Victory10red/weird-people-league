@@ -50,6 +50,10 @@
     const free = games.map((g, i) => i).filter((i) => !decided(games[i]));
     const PFX = { ...PF0 }; for (const g of games) { PFX[g.h] += g.mh; PFX[g.a] += g.ma; } // tiebreak on projected points
     const best = Object.fromEntries(ids.map((id) => [id, 99])), worst = Object.fromEntries(ids.map((id) => [id, 0]));
+    // which results get each team there: among all combinations that reach the best (worst) seed, keep the most likely one
+    const gp = games.map((g) => (g.live ? g.p : phi((g.mh - g.ma) / (sd * Math.SQRT2))));
+    const lpW = free.map((gi) => Math.log(Math.max(1e-9, gp[gi]))), lpL = free.map((gi) => Math.log(Math.max(1e-9, 1 - gp[gi])));
+    const bestM = {}, worstM = {}, bestLP = {}, worstLP = {};
     const winOutWorst = Object.fromEntries(ids.map((id) => [id, 0])), loseOutBest = Object.fromEntries(ids.map((id) => [id, 99]));
     const total = 1 << Math.min(free.length, 16);
     for (let mask = 0; mask < total; mask++) {
@@ -57,8 +61,10 @@
       free.forEach((gi, b) => { hw[gi] = !!(mask & (1 << b)); });
       games.forEach((g, i) => { w[hw[i] ? g.h : g.a]++; });
       const s = seeds(ids, w, PFX);
+      let lp = 0; for (let b = 0; b < free.length; b++) lp += (mask & (1 << b)) ? lpW[b] : lpL[b];
       for (const id of ids) {
-        if (s[id] < best[id]) best[id] = s[id]; if (s[id] > worst[id]) worst[id] = s[id];
+        if (s[id] < best[id] || (s[id] === best[id] && lp > bestLP[id])) { best[id] = s[id]; bestM[id] = mask; bestLP[id] = lp; }
+        if (s[id] > worst[id] || (s[id] === worst[id] && lp > worstLP[id])) { worst[id] = s[id]; worstM[id] = mask; worstLP[id] = lp; }
         const mine = own[id]; if (!mine.length) { if (s[id] > winOutWorst[id]) winOutWorst[id] = s[id]; if (s[id] < loseOutBest[id]) loseOutBest[id] = s[id]; continue; }
         const allW = mine.every((gi) => (games[gi].h === id) === hw[gi]), allL = mine.every((gi) => (games[gi].h === id) !== hw[gi]);
         if (allW && s[id] > winOutWorst[id]) winOutWorst[id] = s[id];
@@ -77,8 +83,13 @@
         const ph = 100 * lev[i].h[id] / nh, pa = 100 * lev[i].a[id] / na;
         return { gi: i, wk: g.wk, want: ph >= pa ? g.h : g.a, over: ph >= pa ? g.a : g.h, delta: Math.abs(ph - pa) };
       }).filter((x) => x && x.delta >= 2).sort((a, b) => b.delta - a.delta).slice(0, 3);
+      // the results behind the best and worst case: [{gi, wk, winner, loser}] for every undecided game
+      // a result "matters" if flipping just that game would change this team's seed in that scenario
+      const seedAt = (mask) => { const w = { ...W0 }; games.forEach((g, i) => { const fb = free.indexOf(i); const hw = fb >= 0 ? !!(mask & (1 << fb)) : g.p === 1; w[hw ? g.h : g.a]++; }); return seeds(ids, w, PFX)[id]; };
+      const scen = (mask) => { if (mask == null) return []; const base = seedAt(mask);
+        return free.map((gi, b) => { const g = games[gi], hw = !!(mask & (1 << b)); return { gi, wk: g.wk, winner: hw ? g.h : g.a, loser: hw ? g.a : g.h, mine: g.h === id || g.a === id, matters: seedAt(mask ^ (1 << b)) !== base }; }); };
       const status = worst[id] <= spots ? 'clinched' : best[id] > spots ? 'out' : winOutWorst[id] <= spots ? 'control' : 'help';
-      out[id] = { odds: 100 * make[id] / N, bye: 100 * bye[id] / N, seeds: seedHist[id].map((c) => 100 * c / N), best: best[id], worst: worst[id], winOutWorst: winOutWorst[id], loseOutBest: loseOutBest[id], games: ng, paths, root, status };
+      out[id] = { odds: 100 * make[id] / N, bye: 100 * bye[id] / N, seeds: seedHist[id].map((c) => 100 * c / N), best: best[id], worst: worst[id], bestScen: scen(bestM[id]), worstScen: scen(worstM[id]), bestP: Math.exp(bestLP[id] ?? -Infinity), worstP: Math.exp(worstLP[id] ?? -Infinity), winOutWorst: winOutWorst[id], loseOutBest: loseOutBest[id], games: ng, paths, root, status };
     }
     // ---- per game: chance and how much it swings each side ----
     const gameOut = games.map((g, i) => {

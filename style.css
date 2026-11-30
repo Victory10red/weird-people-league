@@ -879,3 +879,12 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .rc-pr { display: grid; grid-template-columns: 40px 1fr auto; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; } .rc-pr.zero .nx-p { color: var(--bad); }
 .rc-pn b { display: block; font-size: 13px; } .rc-pn small { color: var(--muted); font-size: 11px; } .rc-bn { display: block; margin-top: 4px; font-size: 11.5px; }
 @media (max-width: 620px) { .rc-lus { grid-template-columns: 1fr; } }
+
+.rc-row-t { cursor: pointer; } .rc-row-t:hover > td { background: var(--panel-2); } .rc-row-t.open > td { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.rc-det > td { background: var(--panel-2); white-space: normal; }
+.rc-scens { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0; }
+.rc-scen { padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; }
+.rc-scen.best { border-left: 4px solid var(--good); } .rc-scen.worst { border-left: 4px solid var(--bad); }
+.rc-scen > b { display: block; margin-bottom: 4px; } .rc-scen ul { margin: 0 0 4px; padding-left: 16px; } .rc-scen li { padding: 2px 0; } .rc-scen li.mine b { color: var(--accent); }
+.rc-scen small { font-size: 11.5px; }
+@media (max-width: 620px) { .rc-scens { grid-template-columns: 1fr; } }
