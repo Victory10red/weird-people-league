@@ -852,3 +852,8 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .us-c b { font-weight: 700; } .us-c small { color: var(--muted); font-size: 11.5px; }
 .us-tbl > thead > tr > th:first-child, .us-tbl > tbody > tr > td:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; }
 .us-tbl > tbody > tr.me > td:first-child { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+
+.us-team { margin: 8px 0 16px; } .us-th { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; } .us-th b { font: 600 18px Oswald, Inter, sans-serif; } .us-th small { color: var(--muted); font-size: 12px; }
+.us-sh { color: var(--muted); font-size: 11px; }
+.us-bar { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--panel-2); overflow: hidden; } .us-bar i { display: block; height: 100%; background: var(--accent); }
+.us-tot td { font-size: 12px; color: var(--muted); font-weight: 600; border-top: 2px solid var(--line); }
