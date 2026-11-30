@@ -846,3 +846,9 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .nx-p { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .nx-probs { margin: 0; padding-left: 18px; font-size: 13.5px; } .nx-probs li { padding: 3px 0; } .nx-probs li.out b, .nx-probs li.bye b { color: var(--bad); } .nx-probs li.q b { color: #a16207; }
 .nx-picks { margin: 0; padding-left: 20px; } .nx-picks li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; } .nx-g { font-size: 12.5px; margin-top: 2px; } .nx-g .good { color: var(--good); font-weight: 600; }
+
+/* Players › Usage */
+.us-tbl tr.me > td { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+.us-c b { font-weight: 700; } .us-c small { color: var(--muted); font-size: 11.5px; }
+.us-tbl > thead > tr > th:first-child, .us-tbl > tbody > tr > td:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+.us-tbl > tbody > tr.me > td:first-child { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }

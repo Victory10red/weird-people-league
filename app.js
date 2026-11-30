@@ -29,7 +29,7 @@
   // shareable links straight to a page: /#pickem, /#predictions, /#playoffs, /#trophies …
   const ROUTES = {
     pickem: ['play', 'pick'], picks: ['play', 'pick'], predictions: ['play', 'pred'], predict: ['play', 'pred'], dump: ['play', 'poop'], poop: ['play', 'poop'], breakaway: ['play', 'bk'],
-    standings: ['league', 'standings'], players: ['league', 'players'], wire: ['league', 'players'], injuries: ['league', 'players'], depth: ['league', 'players'], playoffs: ['league', 'playoffs'], bracket: ['league', 'playoffs'], toilet: ['league', 'playoffs'], moves: ['league', 'moves'], trophies: ['league', 'history'],
+    standings: ['league', 'standings'], players: ['league', 'players'], wire: ['league', 'players'], usage: ['league', 'players'], touches: ['league', 'players'], targets: ['league', 'players'], injuries: ['league', 'players'], depth: ['league', 'players'], playoffs: ['league', 'playoffs'], bracket: ['league', 'playoffs'], toilet: ['league', 'playoffs'], moves: ['league', 'moves'], trophies: ['league', 'history'],
     roster: ['team', 'roster'], waivers: ['team', 'roster'], next: ['team', 'next'], nextweek: ['team', 'next'], planner: ['team', 'next'], outlook: ['team', 'outlook'], season: ['team', 'season'],
   };
   const GAME_ROUTE = { pick: 'pickem', pred: 'predictions', poop: 'dump', bk: 'breakaway' }, LV_ROUTE = { standings: 'standings', players: 'players', playoffs: 'playoffs', moves: 'moves', draft: 'draft', history: 'history' };
@@ -2878,8 +2878,9 @@
   }
   // ---------- League › Players: waiver wire by position, injury report, depth charts ----------
   const PL = { wire: null, injuries: null, depth: null, at: {} };
-  let plView = ['wire', 'injuries', 'depth'].includes(store.get('pl-view')) ? store.get('pl-view') : 'wire';
-  { const h0 = location.hash.slice(1).toLowerCase(); if (h0 === 'injuries' || h0 === 'depth' || h0 === 'wire') plView = h0; }
+  let plView = ['wire', 'usage', 'injuries', 'depth'].includes(store.get('pl-view')) ? store.get('pl-view') : 'wire';
+  { const h0 = location.hash.slice(1).toLowerCase(); if (h0 === 'injuries' || h0 === 'depth' || h0 === 'wire' || h0 === 'usage') plView = h0; if (h0 === 'touches' || h0 === 'targets') plView = 'usage'; }
+  let plUPos = store.get('pl-upos') || 'RB', plUWho = 'all', plUSort = 'l3';
   let plPos = store.get('pl-pos') || 'WR', plSort = 'l3', plHideHurt = true, plOpen = null, plInjF = 'league', plTeam = store.get('pl-team') || null;
   async function plLoad(k) {
     if (PL[k] && Date.now() - (PL.at[k] || 0) < 10 * 60000) return;
@@ -3030,9 +3031,9 @@
   function renderPlayers() {
     $$('#pl-seg button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === plView)); b.onclick = () => { plView = b.dataset.v; store.set('pl-view', plView); renderPlayers(); }; });
     // every view uses the injury list and depth charts for context
-    plLoad('injuries'); plLoad('depth'); if (plView === 'wire') plLoad('wire');
+    plLoad('injuries'); plLoad('depth'); if (plView === 'wire') plLoad('wire'); if (plView === 'usage') plLoad('usage');
     const host = $('#pl-body');
-    ({ wire: plWire, injuries: plInjuries, depth: plDepth })[plView](host);
+    ({ wire: plWire, usage: plUsage, injuries: plInjuries, depth: plDepth })[plView](host);
   }
   function plWire(host) {
     const W = PL.wire;
@@ -3109,6 +3110,56 @@
       inj ? el('p', { class: 'pl-injnote' }, el('b', { text: `${inj.status}${inj.part ? ` (${inj.part})` : ''}${inj.ret ? ` · est. return ${retTxt(inj.ret)}` : ''}. ` }), inj.note) : null,
       seasonLine ? el('p', { class: 'note', text: seasonLine + (p.ros != null ? ` Rest-of-season projection: ${p.ros} pts.` : '') }) : null,
       el('div', { class: 'pl-detgrid' }, el('div', { class: 'pl-wrap' }, wk), depth));
+  }
+  // Usage: carries and targets week by week, for everyone (rostered and available)
+  function plUsage(host) {
+    const U = PL.usage;
+    if (!U) return host.replaceChildren(el('p', { class: 'note', text: 'Loading carries and targets from ESPN…' }));
+    if (U.error) return host.replaceChildren(el('p', { class: 'note', text: U.error }));
+    const rb = plUPos === 'RB';
+    const opp = (w) => (rb ? (w.car || 0) + (w.tgt || 0) : w.tgt || 0); // opportunities: RB = carries + targets, WR/TE = targets
+    const segOf = (opts, cur, set) => el('div', { class: 'seg' }, ...opts.map(([v, t]) => { const b = el('button', { type: 'button', 'aria-pressed': String(v === cur), text: t }); b.onclick = () => { set(v); renderPlayers(); }; return b; }));
+    const posSeg = segOf([['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE']], plUPos, (v) => { plUPos = v; store.set('pl-upos', v); });
+    const whoSeg = segOf([['all', 'Everyone'], ['mine', 'My team'], ['league', 'Rostered'], ['fa', 'Free agents']], plUWho, (v) => { plUWho = v; });
+    const sel = el('select', { class: 'pl-sort', 'aria-label': 'Sort' }, ...[['l3', 'Last 3 games'], ['last', 'Last game'], ['szn', 'Season']].map(([v, t]) => el('option', { value: v, text: `Sort: ${t}` })));
+    sel.value = plUSort; sel.onchange = () => { plUSort = sel.value; renderPlayers(); };
+    // the last 5 weeks anyone played
+    const wks = [...new Set(U.players.flatMap((p) => (p.weeks || []).map((w) => w.wk)))].sort((a, b) => a - b).slice(-5);
+    const me = ME || team;
+    let rows = U.players.filter((p) => p.pos === plUPos);
+    if (plUWho === 'mine') rows = rows.filter((p) => p.onTeam === me);
+    if (plUWho === 'league') rows = rows.filter((p) => p.onTeam);
+    if (plUWho === 'fa') rows = rows.filter((p) => !p.onTeam);
+    const l3 = (p) => { const w = (p.weeks || []).slice(-3); return w.length ? w.reduce((s, x) => s + opp(x), 0) / w.length : null; };
+    const szn = (p) => (p.season && p.season.gp ? ((rb ? (p.season.car || 0) : 0) + (p.season.tgt || 0)) / p.season.gp : null);
+    const lastOf = (p) => { const w = (p.weeks || []).slice(-1)[0]; return w ? opp(w) : null; };
+    const key = { l3, szn, last: lastOf }[plUSort];
+    rows = rows.sort((a, b) => (key(b) ?? -1) - (key(a) ?? -1)).slice(0, plUWho === 'mine' ? 40 : 45);
+    const cell = (p, wk) => {
+      const w = (p.weeks || []).find((x) => x.wk === wk);
+      if (!w) return el('td', { class: 'n muted', title: 'Bye or didn’t play', text: '–' });
+      return rb
+        ? el('td', { class: 'n us-c', title: `Week ${wk}: ${w.car || 0} carries for ${w.ruyd || 0} yds, ${w.tgt || 0} targets, ${w.rec || 0} catches for ${w.reyd || 0} yds, ${f1(w.pts)} pts` }, el('b', { text: String(w.car || 0) }), el('small', { text: ` / ${w.tgt || 0}` }))
+        : el('td', { class: 'n us-c', title: `Week ${wk}: ${w.tgt || 0} targets, ${w.rec || 0} catches, ${w.reyd || 0} yds, ${f1(w.pts)} pts` }, el('b', { text: String(w.tgt || 0) }), el('small', { text: ` (${w.rec || 0})` }));
+    };
+    const tbl = el('table', { class: 'pl-tbl us-tbl' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'Player' }),
+        ...wks.map((wk, i) => el('th', { class: 'n' + (i < wks.length - 3 ? ' wide' : '') }, `Wk ${wk}`, el('small', { text: rb ? 'car / tgt' : 'tgt (rec)' }))),
+        el('th', { class: 'n', title: rb ? 'Carries + targets per game, last 3 games' : 'Targets per game, last 3 games' }, rb ? 'Touches' : 'Targets', el('small', { text: 'last 3 avg' })),
+        el('th', { class: 'n szn', title: rb ? 'Carries + targets per game this season' : 'Targets per game this season' }, rb ? 'Touches' : 'Targets', el('small', { text: 'season avg' })),
+        el('th', { class: 'n wide' }, 'Owner'))),
+      el('tbody', {}, ...rows.map((p) => {
+        const a = l3(p), sv = szn(p), tr = a != null && sv != null ? a - sv : 0;
+        return el('tr', { class: p.onTeam === me ? 'me' : '' },
+          el('td', { class: 'pl-nm' }, el('b', { text: p.name }), el('small', {}, `${p.team}${p.onTeam ? '' : ' · FA'}`, p.inj && !/ACTIVE|NORMAL/.test(p.inj) ? el('b', { class: 'pl-injb', text: injLetter(p.inj) }) : null)),
+          ...wks.map((wk, i) => { const c = cell(p, wk); if (i < wks.length - 3) c.classList.add('wide'); return c; }),
+          el('td', { class: 'n b' }, a == null ? '–' : f1(a), Math.abs(tr) >= 1.5 ? el('small', { class: tr > 0 ? 'up' : 'down', title: 'Last 3 vs season', text: tr > 0 ? ' ▲' : ' ▼' }) : null),
+          el('td', { class: 'n szn', text: sv == null ? '–' : f1(sv) }),
+          el('td', { class: 'n wide' }, p.onTeam ? el('span', { text: tm(p.onTeam).owner }) : el('span', { class: 'good', text: 'Free agent' })));
+      })));
+    host.replaceChildren(el('div', { class: 'pl-tools' }, posSeg, whoSeg, sel),
+      el('p', { class: 'note', text: rb ? 'Carries / targets each week. Touches = carries + targets per game. ▲▼ = last 3 games up or down 1.5+ from his season average. Hover or tap a week for yards and catches.' : 'Targets each week, catches in parentheses. ▲▼ = last 3 games up or down 1.5+ from his season average. Hover or tap a week for yards.' }),
+      rows.length ? el('div', { class: 'pl-wrap' }, tbl) : el('p', { class: 'note', text: 'Nobody here.' }));
   }
   function plInjuries(host) {
     const J = PL.injuries;
