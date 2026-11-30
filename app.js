@@ -3285,6 +3285,10 @@
   function raceBuild() {
     const L = D.league, spots = L.playoff_teams || 6, byes = spots === 6 ? 2 : 0, sd = L.sd || 25;
     const irs = new Set(Object.values(D.rosters).flat().filter((r) => r.slot === 'IR').map((r) => r.pid));
+    const gl0 = Math.max(1, (D.sim && D.sim.games_left) || 1), rosAvg = {};
+    for (const r of Object.values(D.rosters).flat()) rosAvg[r.pid] = (r.ros || 0) / gl0;
+    // a week with almost no ESPN projections yet: treat every player in it as estimated
+    for (const w of RACE.weeks) { const have = RACE.players.filter((p) => p.proj[w] != null && p.proj[w] > 0).length; if (have < RACE.players.length * 0.3) for (const p of RACE.players) p.proj[w] = null; }
     const lineups = {}; // wk -> teamId -> bestLineup
     for (const w of RACE.weeks) {
       lineups[w] = {};
@@ -3293,7 +3297,10 @@
         // doubtful 30% and questionable 85% next week
         const first = w === RACE.weeks[0];
         const hurt = (p) => { const s = p.inj || ''; if (/INJURY_RESERVE|SUSPENSION/.test(s)) return 0; if (s === 'OUT') return first ? 0 : 0.5; if (s === 'DOUBTFUL') return first ? 0.3 : 0.8; if (s === 'QUESTIONABLE') return first ? 0.85 : 1; return 1; };
-        const ps = RACE.players.filter((p) => p.onTeam === t.id && !irs.has(p.id)).map((p) => { const bye = RACE.opp[w] && Object.keys(RACE.opp[w]).length && !RACE.opp[w][p.team]; return { ...p, bye, v: bye ? 0 : Math.round((p.proj[w] || 0) * hurt(p) * 10) / 10 }; });
+        // no ESPN projection for that week yet (usually the week after next): his rest-of-season average
+        const ps = RACE.players.filter((p) => p.onTeam === t.id && !irs.has(p.id)).map((p) => { const bye = RACE.opp[w] && Object.keys(RACE.opp[w]).length && !RACE.opp[w][p.team];
+          const est = p.proj[w] == null ? (rosAvg[p.id] || 0) : p.proj[w];
+          return { ...p, bye, est: p.proj[w] == null, v: bye ? 0 : Math.round(est * hurt(p) * 10) / 10 }; });
         lineups[w][t.id] = RaceModel.bestLineup(ps);
       }
     }
@@ -3478,7 +3485,9 @@
     const weeksL = [...new Set(games.map((g) => g.wk))];
     const gameCards = weeksL.map((w) => {
       const gs = model.games.filter((g) => g.wk === w);
+      const estWk = lineups[w] && Object.values(lineups[w]).some((L) => L.slots.some((x) => x.p && x.p.est));
       return el('div', { class: 'card' }, el('h3', { text: `Week ${w}${gs.some((g) => g.live) ? ' (in progress, live odds)' : ' matchups'}` }),
+        estWk ? el('p', { class: 'note', text: `* ESPN hasn’t posted week ${w} projections for everyone yet, so those players use their rest-of-season average (byes and injuries still count). This sharpens up once ESPN posts the week.` }) : null,
         ...gs.map((g) => {
           const k = `${w}-${g.h}-${g.a}`, open = !!raceOpen[k], hp = Math.round(100 * g.hwin);
           const sw = (id) => { const s = g.swing[id]; return s ? `win: ${pctT(s.win)} · lose: ${pctT(s.lose)}` : ''; };
@@ -3491,7 +3500,7 @@
             return el('div', { class: 'rc-lu' }, el('small', { text: tm(id).name }),
               ...L.slots.map((s) => el('div', { class: 'rc-pr' + (s.p && s.p.v === 0 ? ' zero' : '') }, el('span', { class: 'nx-slot', text: s.slot }),
                 el('span', { class: 'rc-pn' }, el('b', { text: s.p ? s.p.name : 'Empty' }), s.p ? el('small', { text: `${s.p.team} ${opp[s.p.team] ? (opp[s.p.team].home ? 'vs ' : '@ ') + opp[s.p.team].opp : 'BYE'}${s.p.inj && !/ACTIVE|NORMAL/.test(s.p.inj) ? ' · ' + injLetter(s.p.inj) : ''}` }) : null),
-                el('span', { class: 'nx-p', text: s.p ? (s.p.bye ? 'BYE' : f1(s.p.v)) : '–' }))),
+                el('span', { class: 'nx-p', title: s.p && s.p.est ? 'No ESPN projection for this week yet: rest-of-season average' : '', text: s.p ? (s.p.bye ? 'BYE' : `${f1(s.p.v)}${s.p.est ? '*' : ''}`) : '–' }))),
               L.bench.filter((p) => p.v > 0).length ? el('small', { class: 'muted rc-bn', text: `Bench: ${L.bench.filter((p) => p.v > 0).sort((a, b) => b.v - a.v).slice(0, 4).map((p) => `${p.name} ${f1(p.v)}`).join(', ')}` }) : null); };
           return el('div', { class: 'rc-game' }, el('div', { class: 'rc-row' }, side(g.h, g.mh, hp), el('span', { class: 'rc-vs', text: 'vs' }), side(g.a, g.ma, 100 - hp)), btn,
             open ? el('div', { class: 'rc-lus' }, lu(g.h), lu(g.a)) : null);
