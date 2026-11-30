@@ -3497,15 +3497,15 @@
             open ? el('div', { class: 'rc-lus' }, lu(g.h), lu(g.a)) : null);
         }));
     });
-    let whatCard = null;
-    if (what) {
-      const reset = el('button', { class: 'btn ghost', type: 'button', text: 'Reset' }); reset.onclick = () => { raceWhat = {}; renderRace(); };
-      whatCard = el('div', { class: 'card rc-what' }, el('div', { class: 'row-head' }, el('h3', { text: `What-if: ${picked.length} result${picked.length === 1 ? '' : 's'} picked` }), reset),
-        el('p', {}, picked.map((g) => `Wk ${g.wk}: ${tm(raceWhat[keyOf(g)]).owner} over ${tm(raceWhat[keyOf(g)] === g.h ? g.a : g.h).owner}`).join(' · ')),
-        el('p', { class: 'note', text: 'Everything on this page now assumes those results. Green/red numbers show the change from the real odds.' }));
-    } else {
-      whatCard = el('p', { class: 'note rc-whathint', text: '💡 What-if: in the matchups below, tap “Make them win” on any team and the whole page recalculates.' });
-    }
+    // what-if picker: every game still to be decided, one tap to pick a winner
+    const open = model.games.filter((g) => !(g.live && (g.p === 0 || g.p === 1)) || raceWhat[keyOf(g)]);
+    const pickBtn = (g, id) => { const k = keyOf(g), on = raceWhat[k] === id; const b = el('button', { type: 'button', class: 'rc-wb' + (on ? ' on' : '') + (id === me ? ' me' : ''), text: tm(id).owner }); b.onclick = () => { if (on) delete raceWhat[k]; else raceWhat[k] = id; renderRace(); }; return b; };
+    const reset = el('button', { class: 'btn ghost', type: 'button', text: 'Reset' }); reset.onclick = () => { raceWhat = {}; renderRace(); };
+    const whatCard = el('div', { class: 'card rc-what' + (what ? ' active' : '') },
+      el('div', { class: 'row-head' }, el('h3', { text: what ? `What-if: ${picked.length} result${picked.length === 1 ? '' : 's'} picked` : 'What-if' }), what ? reset : null),
+      el('p', { class: 'note', text: what ? 'Everything on this page now assumes the winners you picked. Green/red numbers show the change from the real odds. Tap a pick again to undo it.' : 'Tap who you think wins any game and the whole page recalculates: odds, best and worst case, title odds, root-for lists.' }),
+      el('div', { class: 'rc-wgrid' }, ...[...new Set(open.map((g) => g.wk))].map((wk) => el('div', { class: 'rc-wwk' }, el('small', { text: `Week ${wk}` }),
+        ...open.filter((g) => g.wk === wk).map((g) => el('div', { class: 'rc-wg' }, pickBtn(g, g.h), el('span', { class: 'muted', text: `${Math.round(100 * g.hwin)}–${100 - Math.round(100 * g.hwin)}` }), pickBtn(g, g.a)))))));
     host.replaceChildren(...[head, whatCard, path, all, ...raceCards(model, power, powerLU, spots, me, dlt), ...gameCards].filter(Boolean));
   }
   function renderLeagueTab() {
