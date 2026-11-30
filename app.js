@@ -3275,7 +3275,7 @@
       el('p', { class: 'note', text: 'Names show who has them in our league. Green “FA” means available on the wire. From ESPN’s team depth charts.' }));
   }
   // ---------- Playoffs tab: the race for the playoffs, from every player's projection ----------
-  let RACE = null, raceAt = 0, raceModel = null, raceKey = '', raceOpen = {}, raceRow = null, raceWhat = {}, raceSchedOpen = null;
+  let RACE = null, raceAt = 0, raceModel = null, raceKey = '', raceOpen = {}, raceRow = null, raceWhat = {}, raceSchedOpen = null, raceWkOpen = {};
   async function raceLoad() {
     if (RACE && Date.now() - raceAt < 10 * 60000) return;
     raceAt = Date.now();
@@ -3486,7 +3486,13 @@
     const gameCards = weeksL.map((w) => {
       const gs = model.games.filter((g) => g.wk === w);
       const estWk = lineups[w] && Object.values(lineups[w]).some((L) => L.slots.some((x) => x.p && x.p.est));
-      return el('div', { class: 'card' }, el('h3', { text: `Week ${w}${gs.some((g) => g.live) ? ' (in progress, live odds)' : ' matchups'}` }),
+      const wOpen = !!raceWkOpen[w], mineG = gs.find((g) => g.h === me || g.a === me);
+      const hdr = el('button', { type: 'button', class: 'rc-wkhdr', 'aria-expanded': String(wOpen) },
+        el('h3', { text: `Week ${w}${gs.some((g) => g.live) ? ' (in progress, live odds)' : ' matchups'}` }),
+        el('span', { class: 'muted', text: `${gs.length} games${mineG ? ` · you vs ${tm(mineG.h === me ? mineG.a : mineG.h).owner} (${Math.round(100 * (mineG.h === me ? mineG.hwin : 1 - mineG.hwin))}%)` : ''}` }), el('span', { class: 'rc-caret', text: wOpen ? '▴' : '▾' }));
+      hdr.onclick = () => { raceWkOpen[w] = !wOpen; renderRace(); };
+      if (!wOpen) return el('div', { class: 'card rc-wkcard' }, hdr);
+      return el('div', { class: 'card rc-wkcard' }, hdr,
         estWk ? el('p', { class: 'note', text: `* ESPN hasn’t posted week ${w} projections for everyone yet, so those players use their rest-of-season average (byes and injuries still count). This sharpens up once ESPN posts the week.` }) : null,
         ...gs.map((g) => {
           const k = `${w}-${g.h}-${g.a}`, open = !!raceOpen[k], hp = Math.round(100 * g.hwin);
@@ -3515,7 +3521,36 @@
       el('p', { class: 'note', text: what ? 'Everything on this page now assumes the winners you picked. Green/red numbers show the change from the real odds. Tap a pick again to undo it.' : 'Tap who you think wins any game and the whole page recalculates: odds, best and worst case, title odds, root-for lists.' }),
       el('div', { class: 'rc-wgrid' }, ...[...new Set(open.map((g) => g.wk))].map((wk) => el('div', { class: 'rc-wwk' }, el('small', { text: `Week ${wk}` }),
         ...open.filter((g) => g.wk === wk).map((g) => el('div', { class: 'rc-wg' }, pickBtn(g, g.h), el('span', { class: 'muted', text: `${Math.round(100 * g.hwin)}–${100 - Math.round(100 * g.hwin)}` }), pickBtn(g, g.a)))))));
-    host.replaceChildren(...[head, whatCard, path, all, ...raceCards(model, power, powerLU, spots, me, dlt), ...gameCards].filter(Boolean));
+    // projected bracket: the most likely team at each seed (given any what-ifs), games decided by playoff power
+    let bracketCard = null;
+    if (spots === 6 || spots === 4) {
+      const taken = new Set(), seedOf = [];
+      for (let k = 1; k <= spots; k++) { let bestId = null, bp = -1; for (const t of D.teams) { if (taken.has(t.id)) continue; const pk = model.teams[t.id].seeds[k] || 0; if (pk > bp) { bp = pk; bestId = t.id; } } taken.add(bestId); seedOf[k] = { id: bestId, p: bp }; }
+      const sdP = (D.league.sd || 25) * Math.SQRT2, wp = (a, b) => RaceModel.phi(((power[a] || 0) - (power[b] || 0)) / sdP);
+      const slot = (k, chance) => { const x = seedOf[k]; if (!x || x.id == null) return el('div', { class: 'br-team tbd', text: 'TBD' });
+        return el('div', { class: 'br-team' + (x.id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: String(k) }), el('span', { class: 'br-nm' }, el('b', { text: tm(x.id).owner }), el('small', { text: `${Math.round(x.p)}% to be the ${ord(k)} seed` })), chance != null ? el('span', { class: 'rc-bp', text: `${Math.round(chance * 100)}%` }) : null); };
+      const game = (a, b) => { const pa = wp(seedOf[a].id, seedOf[b].id); return { el: el('div', { class: 'br-game' }, slot(a, pa), slot(b, 1 - pa)), win: pa >= 0.5 ? a : b }; };
+      const tslot = (k, chance) => slot(k, chance);
+      let cols;
+      if (spots === 6) {
+        const g45 = game(4, 5), g36 = game(3, 6);
+        const s1 = (() => { const a = 1, b = g45.win, pa = wp(seedOf[a].id, seedOf[b].id); return { el: el('div', { class: 'br-game' }, tslot(a, pa), tslot(b, 1 - pa)), win: pa >= 0.5 ? a : b }; })();
+        const s2 = (() => { const a = 2, b = g36.win, pa = wp(seedOf[a].id, seedOf[b].id); return { el: el('div', { class: 'br-game' }, tslot(a, pa), tslot(b, 1 - pa)), win: pa >= 0.5 ? a : b }; })();
+        const pf = wp(seedOf[s1.win].id, seedOf[s2.win].id), champ = pf >= 0.5 ? s1.win : s2.win;
+        const W = D.league.reg_weeks || 14;
+        cols = [el('div', { class: 'br-col' }, el('div', { class: 'br-h', text: `Week ${W + 1} · Round 1` }), el('div', { class: 'br-bye' }, slot(1), el('small', { text: 'bye' })), g45.el, g36.el, el('div', { class: 'br-bye' }, slot(2), el('small', { text: 'bye' }))),
+          el('div', { class: 'br-col' }, el('div', { class: 'br-h', text: `Week ${W + 2} · Semifinals` }), s1.el, s2.el),
+          el('div', { class: 'br-col' }, el('div', { class: 'br-h', text: `Week ${W + 3} · Championship` }), el('div', { class: 'br-game' }, tslot(s1.win, pf), tslot(s2.win, 1 - pf)),
+            el('div', { class: 'rc-champ', text: `🏆 ${tm(seedOf[champ].id).owner} (${Math.round(model.teams[seedOf[champ].id].title || 0)}% title odds overall)` }))];
+      } else {
+        const a = game(1, 4), b = game(2, 3), pf = wp(seedOf[a.win].id, seedOf[b.win].id), champ = pf >= 0.5 ? a.win : b.win;
+        cols = [el('div', { class: 'br-col' }, el('div', { class: 'br-h', text: 'Semifinals' }), a.el, b.el), el('div', { class: 'br-col' }, el('div', { class: 'br-h', text: 'Championship' }), el('div', { class: 'br-game' }, slot(a.win, pf), slot(b.win, 1 - pf)), el('div', { class: 'rc-champ', text: `🏆 ${tm(seedOf[champ].id).owner}` }))];
+      }
+      bracketCard = el('div', { class: 'card' + (what ? ' rc-what active' : '') }, el('h3', { text: what ? 'Projected bracket (with your what-ifs)' : 'Projected bracket' }),
+        el('p', { class: 'note', text: `The most likely team at each seed${what ? ' given the winners you picked' : ''}. Each game’s percentage comes from the two teams’ playoff power ratings; the favorite moves on. Title odds overall account for every way the bracket could go.` }),
+        el('div', { class: 'pl-wrap' }, el('div', { class: 'br-grid rc-br' + (spots === 4 ? ' two' : '') }, ...cols)));
+    }
+    host.replaceChildren(...[head, whatCard, bracketCard, path, all, ...raceCards(model, power, powerLU, spots, me, dlt), ...gameCards].filter(Boolean));
   }
   function renderLeagueTab() {
     $$('#lsubnav button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lv === leagueView)));
