@@ -903,3 +903,6 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .rc-mu.easy { background: color-mix(in srgb, var(--good) 16%, var(--panel)); color: var(--good); } .rc-mu.hard { background: color-mix(in srgb, var(--bad) 14%, var(--panel)); color: var(--bad); }
 .rc-mu.bye { background: var(--bad); color: #fff; font-weight: 700; }
 @media (min-width: 700px) { .rc-sp { grid-template-columns: 40px 220px 1fr; } .rc-mus { grid-column: 3; } }
+
+.rc-irow { grid-template-columns: 44px 1fr auto auto; } .rc-grade.bad { color: var(--bad); } .rc-grade.warn { color: #a16207; } .rc-grade.good { color: var(--good); font-size: 14px; }
+@media (max-width: 620px) { .rc-irow { grid-template-columns: 40px 1fr; } .rc-irow > span:nth-child(n+3) { grid-column: 2; font-size: 12px; } }

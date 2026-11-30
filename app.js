@@ -2888,6 +2888,7 @@
     try { PL[k] = await getJSON(`/api/players?k=${k}`); } catch (e) { PL[k] = { error: e.message }; }
     if (tab === 'league' && leagueView === 'players') renderPlayers();
     if (tab === 'team' && teamView === 'next' && k === 'injuries') renderTeam();
+    if (tab === 'race' && k === 'injuries') renderRace();
   }
   const injLetter = (s) => ({ QUESTIONABLE: 'Q', Questionable: 'Q', DOUBTFUL: 'D', Doubtful: 'D', OUT: 'O', Out: 'O', INJURY_RESERVE: 'IR', 'Injured Reserve': 'IR', SUSPENSION: 'SSPD', Suspension: 'SSPD' })[s] || (s ? s.slice(0, 3) : '');
   const ownerOfPid = () => { const m = {}; for (const t of D.teams) for (const r of D.rosters[t.id] || []) m[r.pid] = t.id; return m; };
@@ -3360,7 +3361,42 @@
         row.onclick = () => { raceSchedOpen = open ? 0 : r.t.id; renderRace(); };
         return el('div', {}, row, open ? el('div', { class: 'rc-sdet' }, ...r.starters.map((s) => el('div', { class: 'rc-sp' }, el('span', { class: 'nx-slot', text: s.slot }), el('span', { class: 'rc-pn' }, el('b', { text: s.p.name }), el('small', { text: `${s.p.pos} · ${s.p.team}` })),
           el('span', { class: 'rc-mus' }, ...s.wk.map((x, j) => chip(x, PW[j])))))) : null); }));
-    return [powerCard, schedCard];
+    return [powerCard, schedCard, raceInjuryCard(powerLU, me)];
+  }
+  // how much of each team's next game and playoff run rides on players who are hurt
+  let raceInjOpen = null;
+  function raceInjuryCard(powerLU, me) {
+    plLoad('injuries');
+    const w = RACE.weeks[0], INJ = injById();
+    if (!w) return null;
+    const irs = new Set(Object.values(D.rosters).flat().filter((r) => r.slot === 'IR').map((r) => r.pid));
+    const LAB = { QUESTIONABLE: 'Q', DOUBTFUL: 'D', OUT: 'O', INJURY_RESERVE: 'IR', SUSPENSION: 'SSPD' };
+    const rows = D.teams.map((t) => {
+      const ps = RACE.players.filter((p) => p.onTeam === t.id && !irs.has(p.id)).map((p) => { const bye = RACE.opp[w] && Object.keys(RACE.opp[w]).length && !RACE.opp[w][p.team]; return { ...p, bye, v: bye ? 0 : p.proj[w] || 0 }; });
+      const hurtP = (p) => !!LAB[p.inj];
+      const full = RaceModel.bestLineup(ps), healthy = RaceModel.bestLineup(ps.filter((p) => !hurtP(p)));
+      const atRisk = full.slots.filter((s) => s.p && hurtP(s.p) && !s.p.bye);
+      const drop = full.total - healthy.total;
+      // playoffs: share of the power-rating lineup from injured players (ROS already prices in long injuries)
+      const pl = powerLU[t.id];
+      const plRisk = pl.slots.filter((s) => s.p && ['Q', 'D', 'O', 'IR', 'SSPD'].includes(s.p.inj)).reduce((a, x) => a + x.p.v, 0);
+      return { t, atRisk, drop, full: full.total, healthy: healthy.total, plShare: pl.total ? 100 * plRisk / pl.total : 0, plRisk };
+    }).sort((a, b) => b.drop - a.drop || b.plShare - a.plShare);
+    const open = raceInjOpen == null ? me : raceInjOpen;
+    return el('div', { class: 'card' }, el('h3', { text: `Injury exposure (week ${w} and the playoffs)` }),
+      el('p', { class: 'note', text: `Points riding on injured starters. “If they sit” = how much each team’s best week ${w} lineup drops if every hurt starter is out and the bench fills in. Playoff exposure = share of the playoff power rating that comes from players with an injury tag right now. Tap a team for the players.` }),
+      ...rows.map((r) => { const isOpen = open === r.t.id;
+        const row = el('div', { class: 'rc-srow rc-irow' + (r.t.id === me ? ' me' : '') + (isOpen ? ' open' : '') },
+          el('span', { class: 'rc-grade ' + (r.drop >= 10 ? 'bad' : r.drop >= 4 ? 'warn' : 'good'), text: r.atRisk.length ? `🚑${r.atRisk.length}` : '✓' }),
+          el('span', { class: 'pl-nm' }, el('b', { text: r.t.owner }), el('small', { text: r.atRisk.length ? `${f1(r.atRisk.reduce((a, s) => a + s.p.v, 0))} pts on hurt starters` : 'All starters healthy' })),
+          el('span', { class: r.drop >= 4 ? 'bad' : 'muted', title: `Best lineup ${f1(r.full)} → ${f1(r.healthy)} without the hurt players`, text: r.drop > 0.05 ? `−${f1(r.drop)} if they sit` : 'no drop' }),
+          el('span', { class: r.plShare >= 15 ? 'bad' : 'muted', text: `${Math.round(r.plShare)}% playoff exposure` }));
+        row.onclick = () => { raceInjOpen = isOpen ? 0 : r.t.id; renderRace(); };
+        const det = isOpen ? el('div', { class: 'rc-sdet' }, r.atRisk.length ? r.atRisk.map((s) => { const i = INJ[s.p.id];
+          return el('div', { class: 'rc-sp' }, el('span', { class: 'nx-slot', text: s.slot }), el('span', { class: 'rc-pn' }, el('b', {}, s.p.name, el('b', { class: 'pl-injb', text: LAB[s.p.inj] })), el('small', { text: `${s.p.pos} · ${s.p.team} · proj ${f1(s.p.v)}` })),
+            el('span', { class: 'rc-mus' }, el('span', { class: 'rc-mu' }, i ? `${i.status}${i.part ? ' – ' + i.part : ''}` : s.p.inj.toLowerCase().replace('_', ' ')), i && i.ret ? el('span', { class: 'rc-mu' }, `est. return ${retTxt(i.ret)}`) : null, i && i.note ? el('small', { class: 'pl-note', text: i.note }) : null)); })
+          : [el('p', { class: 'note', text: 'Nobody in the starting lineup has an injury tag.' })]) : null;
+        return el('div', {}, row, det); }));
   }
   // the results behind a team's best or worst case (only the ones that change its seed)
   function raceScen(id, x, which, spots) {
