@@ -888,3 +888,18 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .rc-scen > b { display: block; margin-bottom: 4px; } .rc-scen ul { margin: 0 0 4px; padding-left: 16px; } .rc-scen li { padding: 2px 0; } .rc-scen li.mine b { color: var(--accent); }
 .rc-scen small { font-size: 11.5px; }
 @media (max-width: 620px) { .rc-scens { grid-template-columns: 1fr; } }
+
+.rc-pick { margin-top: 6px; font: 600 11.5px Inter, sans-serif; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); cursor: pointer; justify-self: center; }
+.rc-pick.on { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border-color: var(--accent); color: var(--accent); }
+.rc-what { border: 2px solid var(--accent); } .rc-whathint { margin: 0 4px 10px; }
+.rc-tbl small.up, .rc-tbl small.down { font-size: 11px; } .rc-tbl small.up { color: var(--good); } .rc-tbl small.down { color: var(--bad); }
+.rc-stars { font-size: 12px; color: var(--muted); white-space: normal; min-width: 180px; }
+.rc-srow { display: grid; grid-template-columns: 36px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
+.rc-srow.me { background: color-mix(in srgb, var(--accent) 7%, transparent); } .rc-srow.open { background: var(--panel-2); }
+.rc-grade { font: 700 16px Oswald, Inter, sans-serif; text-align: center; }
+.rc-sdet { padding: 4px 0 10px; } .rc-sp { display: grid; grid-template-columns: 40px 1fr; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); align-items: center; }
+.rc-mus { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
+.rc-mu { font-size: 11.5px; padding: 2px 6px; border-radius: 6px; background: var(--panel-2); } .rc-mu small { color: var(--muted); }
+.rc-mu.easy { background: color-mix(in srgb, var(--good) 16%, var(--panel)); color: var(--good); } .rc-mu.hard { background: color-mix(in srgb, var(--bad) 14%, var(--panel)); color: var(--bad); }
+.rc-mu.bye { background: var(--bad); color: #fff; font-weight: 700; }
+@media (min-width: 700px) { .rc-sp { grid-template-columns: 40px 220px 1fr; } .rc-mus { grid-column: 3; } }

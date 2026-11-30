@@ -18,7 +18,8 @@
   }
 
   // teams: [{id, w, l, pf}]; games: [{wk, h, a, mh, ma, live?, p?}] (live: p = home win chance, mh/ma = expected finals)
-  function run({ teams, games, spots, byes, sd, N = 20000, seed = 7 }) {
+  // power: optional { teamId: points/week for the fantasy playoffs } -> also plays out the bracket for title odds
+  function run({ teams, games, spots, byes, sd, N = 20000, seed = 7, power = null }) {
     const ids = teams.map((t) => t.id), W0 = {}, PF0 = {};
     for (const t of teams) { W0[t.id] = t.w; PF0[t.id] = t.pf; }
     // games still to be decided (a finished live game is just a result)
@@ -28,6 +29,7 @@
     const R = rng(seed); const gauss = () => { let u = 0; while (!u) u = R(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * R()); };
     const make = Object.fromEntries(ids.map((id) => [id, 0])), bye = { ...make }, seedHist = Object.fromEntries(ids.map((id) => [id, new Array(ids.length + 1).fill(0)]));
     const byK = Object.fromEntries(ids.map((id) => [id, {}])), byKn = Object.fromEntries(ids.map((id) => [id, {}]));
+    const champ = Object.fromEntries(ids.map((id) => [id, 0])), finals = { ...champ };
     const hWin = games.map(() => 0), lev = games.map(() => ({ h: Object.fromEntries(ids.map((id) => [id, 0])), a: Object.fromEntries(ids.map((id) => [id, 0])) }));
     for (let n = 0; n < N; n++) {
       const w = { ...W0 }, pf = { ...PF0 }, res = new Array(games.length);
@@ -43,6 +45,14 @@
         if (inn) make[id]++; if (s[id] <= byes) bye[id]++; seedHist[id][s[id]]++;
         const k = own[id].reduce((c, gi) => c + ((games[gi].h === id) === res[gi] ? 1 : 0), 0);
         byKn[id][k] = (byKn[id][k] || 0) + 1; if (inn) byK[id][k] = (byK[id][k] || 0) + 1;
+      }
+      if (power) { // the bracket: 6 teams = 3v6 and 4v5, then 1 vs the 4/5 winner and 2 vs the 3/6 winner; 4 teams = 1v4, 2v3
+        const at = []; for (const id of ids) at[s[id]] = id;
+        const play = (x, y) => ((power[x] || 0) + sd * gauss() >= (power[y] || 0) + sd * gauss() ? x : y);
+        let f1 = null, f2 = null;
+        if (spots === 6) { const a = play(at[4], at[5]), b = play(at[3], at[6]); f1 = play(at[1], a); f2 = play(at[2], b); }
+        else if (spots === 4) { f1 = play(at[1], at[4]); f2 = play(at[2], at[3]); }
+        if (f1 != null) { finals[f1]++; finals[f2]++; champ[play(f1, f2)]++; }
       }
       res.forEach((hw, i) => { if (hw) hWin[i]++; const side = hw ? lev[i].h : lev[i].a; for (const id of ids) if (s[id] <= spots) side[id]++; });
     }
@@ -89,7 +99,7 @@
       const scen = (mask) => { if (mask == null) return []; const base = seedAt(mask);
         return free.map((gi, b) => { const g = games[gi], hw = !!(mask & (1 << b)); return { gi, wk: g.wk, winner: hw ? g.h : g.a, loser: hw ? g.a : g.h, mine: g.h === id || g.a === id, matters: seedAt(mask ^ (1 << b)) !== base }; }); };
       const status = worst[id] <= spots ? 'clinched' : best[id] > spots ? 'out' : winOutWorst[id] <= spots ? 'control' : 'help';
-      out[id] = { odds: 100 * make[id] / N, bye: 100 * bye[id] / N, seeds: seedHist[id].map((c) => 100 * c / N), best: best[id], worst: worst[id], bestScen: scen(bestM[id]), worstScen: scen(worstM[id]), bestP: Math.exp(bestLP[id] ?? -Infinity), worstP: Math.exp(worstLP[id] ?? -Infinity), winOutWorst: winOutWorst[id], loseOutBest: loseOutBest[id], games: ng, paths, root, status };
+      out[id] = { title: power ? 100 * champ[id] / N : null, final: power ? 100 * finals[id] / N : null, odds: 100 * make[id] / N, bye: 100 * bye[id] / N, seeds: seedHist[id].map((c) => 100 * c / N), best: best[id], worst: worst[id], bestScen: scen(bestM[id]), worstScen: scen(worstM[id]), bestP: Math.exp(bestLP[id] ?? -Infinity), worstP: Math.exp(worstLP[id] ?? -Infinity), winOutWorst: winOutWorst[id], loseOutBest: loseOutBest[id], games: ng, paths, root, status };
     }
     // ---- per game: chance and how much it swings each side ----
     const gameOut = games.map((g, i) => {

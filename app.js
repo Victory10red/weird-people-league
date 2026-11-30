@@ -3274,7 +3274,7 @@
       el('p', { class: 'note', text: 'Names show who has them in our league. Green “FA” means available on the wire. From ESPN’s team depth charts.' }));
   }
   // ---------- Playoffs tab: the race for the playoffs, from every player's projection ----------
-  let RACE = null, raceAt = 0, raceModel = null, raceKey = '', raceOpen = {}, raceRow = null;
+  let RACE = null, raceAt = 0, raceModel = null, raceKey = '', raceOpen = {}, raceRow = null, raceWhat = {}, raceSchedOpen = null;
   async function raceLoad() {
     if (RACE && Date.now() - raceAt < 10 * 60000) return;
     raceAt = Date.now();
@@ -3306,8 +3306,61 @@
         games.push({ wk: w, h: s.id, a: s.opp, mh: lineups[w][s.id] ? lineups[w][s.id].total : 0, ma: lineups[w][s.opp] ? lineups[w][s.opp].total : 0 });
       }
     }
-    const model = RaceModel.run({ teams: D.teams.map((t) => ({ id: t.id, w: t.w, l: t.l, pf: t.pf })), games, spots, byes, sd, N: 20000 });
-    return { model, lineups, spots, byes, games };
+    // playoff power: each team's best lineup from ESPN's rest-of-season projections (points per week),
+    // today's roster including players on IR who are due back
+    const gl = Math.max(1, (D.sim && D.sim.games_left) || 1), power = {}, powerLU = {};
+    for (const t of D.teams) { const L2 = RaceModel.bestLineup((D.rosters[t.id] || []).map((r) => ({ ...r, id: r.pid, team: r.nfl, v: (r.ros || 0) / gl }))); power[t.id] = L2.total; powerLU[t.id] = L2; }
+    const teamsIn = D.teams.map((t) => ({ id: t.id, w: t.w, l: t.l, pf: t.pf }));
+    const model = RaceModel.run({ teams: teamsIn, games, spots, byes, sd, N: 20000, power });
+    // what-if: results you picked count as final
+    const keyOf = (g) => `${g.wk}-${g.h}-${g.a}`;
+    const picked = games.filter((g) => raceWhat[keyOf(g)]);
+    const what = picked.length ? RaceModel.run({ teams: teamsIn, games: games.map((g) => (raceWhat[keyOf(g)] ? { ...g, live: true, p: raceWhat[keyOf(g)] === g.h ? 1 : 0 } : g)), spots, byes, sd, N: 15000, power }) : null;
+    return { model: what || model, base: model, what: !!what, picked, keyOf, lineups, spots, byes, games, power, powerLU };
+  }
+  // Playoff power rating and the fantasy playoff schedule (weeks after the regular season)
+  function raceCards(model, power, powerLU, spots, me, dlt) {
+    const avg = Object.values(power).reduce((a, b) => a + b, 0) / Math.max(1, Object.keys(power).length);
+    const pr = [...D.teams].sort((a, b) => power[b.id] - power[a.id]);
+    const prRank = Object.fromEntries(pr.map((t, i) => [t.id, i + 1]));
+    const tag = (t) => { const r = prRank[t.id], sd = t.seed || 99, x = model.teams[t.id];
+      if (r <= 3 && sd >= 4 && x.odds > 5) return ['Dangerous', 'good']; if (sd <= 2 && r >= 5) return ['Paper tiger', 'bad']; if (r <= 2) return ['Favorite', 'ok']; return null; };
+    const powerCard = el('div', { class: 'card' }, el('h3', { text: 'Playoff power rating' }),
+      el('p', { class: 'note', text: 'How strong each roster is for the fantasy playoffs, not its record: each team’s best lineup from ESPN’s rest-of-season projections, in points per week (today’s rosters, including players on IR who are due back). Title odds play the bracket out with these numbers.' }),
+      el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl rc-tbl' },
+        el('thead', {}, el('tr', {}, el('th', { text: '#' }), el('th', { text: 'Team' }), el('th', { class: 'n' }, 'Power', el('small', { text: 'pts/week' })), el('th', { class: 'n wide' }, 'vs avg'),
+          el('th', { class: 'n' }, 'Seed', el('small', { text: 'now' })), el('th', { class: 'n' }, 'Final', el('small', { text: 'odds' })), el('th', { class: 'n' }, 'Title', el('small', { text: 'odds' })), el('th', { class: 'wide', text: 'Best players' }), el('th', { text: '' }))),
+        el('tbody', {}, ...pr.map((t, i) => { const x = model.teams[t.id], tg = tag(t), L2 = powerLU[t.id];
+          const stars = L2.slots.filter((s) => s.p).sort((a, b) => b.p.v - a.p.v).slice(0, 3).map((s) => `${s.p.name} ${f1(s.p.v)}`).join(', ');
+          return el('tr', { class: t.id === me ? 'me' : '' }, el('td', { class: 'n muted', text: String(i + 1) }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
+            el('td', { class: 'n b', text: f1(power[t.id]) }), el('td', { class: 'n wide ' + (power[t.id] >= avg ? 'good' : 'bad'), text: `${power[t.id] >= avg ? '+' : ''}${f1(power[t.id] - avg)}` }),
+            el('td', { class: 'n', text: t.seed ? ord(t.seed) : '–' }), el('td', { class: 'n' }, x.final == null ? '–' : `${Math.round(x.final)}%`, dlt(t.id, 'final')), el('td', { class: 'n b' }, x.title == null ? '–' : `${Math.round(x.title)}%`, dlt(t.id, 'title')),
+            el('td', { class: 'wide rc-stars', text: stars }), el('td', {}, tg ? el('span', { class: 'rc-chip ' + tg[1], text: tg[0] }) : null));
+        })))));
+    // fantasy playoff schedule
+    const PW = (RACE.poWeeks || []).filter((w) => RACE.po && RACE.po[w] && Object.keys(RACE.po[w]).length);
+    if (!PW.length) return [powerCard];
+    const rate = (pos, nfl, w) => { const o = RACE.po[w][nfl]; if (!o) return { bye: true }; const tbl = D.oprk && D.oprk[POSID[pos]]; const v = tbl ? tbl[o.oppId] : null; return { o, rank: v ? v[1] : null, avg: v ? v[0] : null }; };
+    const teamSched = D.teams.map((t) => {
+      const starters = powerLU[t.id].slots.filter((s) => s.p).map((s) => ({ slot: s.slot, p: s.p, wk: PW.map((w) => rate(s.p.pos, s.p.team, w)) }));
+      const ranks = starters.flatMap((s) => s.wk.filter((x) => !x.bye && x.rank).map((x) => x.rank));
+      const byes = starters.reduce((n, s) => n + s.wk.filter((x) => x.bye).length, 0);
+      return { t, starters, avg: ranks.length ? ranks.reduce((a, b) => a + b, 0) / ranks.length : 16, byes };
+    }).sort((a, b) => (b.avg - b.byes * 3) - (a.avg - a.byes * 3));
+    const grades = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D', 'F'];
+    const chip = (x, w) => (x.bye ? el('span', { class: 'rc-mu bye', text: `Wk ${w} BYE` }) : el('span', { class: 'rc-mu' + (x.rank >= 25 ? ' easy' : x.rank <= 8 ? ' hard' : ''), title: x.avg != null ? `${x.o.opp} allows ${f1(x.avg)} to the position (${ord(x.rank)} most generous of 32)` : '' }, `${x.o.home ? 'vs' : '@'} ${x.o.opp}`, x.rank ? el('small', { text: ` ${ord(x.rank)}` }) : null));
+    if (raceSchedOpen == null) raceSchedOpen = me;
+    const schedCard = el('div', { class: 'card' }, el('h3', { text: `Fantasy playoff schedule (weeks ${PW.join(', ')})` }),
+      el('p', { class: 'note', text: 'Every team’s starters and their NFL matchups in the fantasy playoffs, rated by how many points each defense gives up to that position (32nd = most, easiest; green easy, red tough). A bye in the playoffs is a hole you need to fill. Tap a team for its players.' }),
+      ...teamSched.map((r, i) => { const open = raceSchedOpen === r.t.id;
+        const row = el('div', { class: 'rc-srow' + (r.t.id === me ? ' me' : '') + (open ? ' open' : '') },
+          el('span', { class: 'rc-grade', text: grades[Math.min(grades.length - 1, Math.floor(i * grades.length / teamSched.length))] }),
+          el('span', { class: 'pl-nm' }, el('b', { text: r.t.owner }), el('small', { text: r.t.name })),
+          el('span', { class: 'muted', text: `avg matchup ${ord(Math.round(r.avg))}` }), el('span', { class: r.byes ? 'bad' : 'muted', text: r.byes ? `${r.byes} starter bye${r.byes === 1 ? '' : 's'}` : 'no byes' }));
+        row.onclick = () => { raceSchedOpen = open ? 0 : r.t.id; renderRace(); };
+        return el('div', {}, row, open ? el('div', { class: 'rc-sdet' }, ...r.starters.map((s) => el('div', { class: 'rc-sp' }, el('span', { class: 'nx-slot', text: s.slot }), el('span', { class: 'rc-pn' }, el('b', { text: s.p.name }), el('small', { text: `${s.p.pos} · ${s.p.team}` })),
+          el('span', { class: 'rc-mus' }, ...s.wk.map((x, j) => chip(x, PW[j])))))) : null); }));
+    return [powerCard, schedCard];
   }
   // the results behind a team's best or worst case (only the ones that change its seed)
   function raceScen(id, x, which, spots) {
@@ -3327,14 +3380,15 @@
     if (!RACE) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: 'Loading every player’s projections for the rest of the season…' })));
     if (RACE.error) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: RACE.error })));
     if (!RACE.weeks.length && !(LIVE && LIVE.week === D.league.week)) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: 'The regular season is over. The bracket is in League › Playoffs.' })));
-    const key = `${RACE.at}|${LIVE ? LIVE.at : ''}|${D.updated}`;
+    const key = `${RACE.at}|${LIVE ? LIVE.at : ''}|${D.updated}|${JSON.stringify(raceWhat)}`;
     if (key !== raceKey) { raceModel = raceBuild(); raceKey = key; }
-    const { model, lineups, spots, byes, games } = raceModel;
-    for (const x of Object.values(model.teams)) { if (x.status === 'clinched' && byes && x.worst <= byes) x.status = 'clinchedbye'; if (x.status === 'out') x.odds = 0; if (x.status === 'clinched' || x.status === 'clinchedbye') x.odds = 100; if (x.status === 'clinchedbye') x.bye = 100; if (byes && x.best > byes) x.bye = 0; }
+    const { model, base, what, picked, keyOf, lineups, spots, byes, games, power, powerLU } = raceModel;
+    for (const x of [...Object.values(model.teams), ...(what ? Object.values(base.teams) : [])]) { if (x.status === 'clinched' && byes && x.worst <= byes) x.status = 'clinchedbye'; if (x.status === 'out') x.odds = 0; if (x.status === 'clinched' || x.status === 'clinchedbye') x.odds = 100; if (x.status === 'clinchedbye') x.bye = 100; if (byes && x.best > byes) x.bye = 0; }
     const me = ME || team, mine = model.teams[me];
     const ord1 = (n) => ord(n);
     const pctT = (v) => (v >= 99.95 ? '100%' : v > 0 && v < 0.5 ? '<1%' : `${Math.round(v)}%`);
     // only a clinched team shows 100%, only an eliminated one 0%
+    const dlt = (id, k) => { if (!what) return null; const d = model.teams[id][k] - base.teams[id][k]; return Math.abs(d) >= 1 ? el('small', { class: d > 0 ? 'up' : 'down', text: ` ${d > 0 ? '+' : ''}${Math.round(d)}` }) : null; };
     const oddsT = (x) => (x.status === 'clinched' || x.status === 'clinchedbye' ? '100%' : x.status === 'out' ? '0%' : x.odds >= 99.5 ? '>99%' : x.odds < 0.5 ? '<1%' : `${Math.round(x.odds)}%`);
     const wkTxt = [...new Set(games.map((g) => g.wk))].map((w) => `week ${w}${games.some((g) => g.wk === w && g.live) ? ' (in progress)' : ''}`).join(', ');
     const head = el('div', { class: 'card' }, el('div', { class: 'row-head' }, el('h3', { text: 'Playoff race' }), el('span', { class: 'pill', text: `Top ${spots} make it${byes ? `, top ${byes} get a bye` : ''}` })),
@@ -3353,7 +3407,8 @@
       path = el('div', { class: 'card rc-mine' },
         el('div', { class: 'row-head' }, el('h3', { text: `${T[me].owner}’s path` }), el('span', { class: 'rc-chip ' + st[1], text: st[0] })),
         el('div', { class: 'rc-big' }, el('div', {}, el('b', { text: oddsT(mine) }), el('small', { text: 'to make the playoffs' })), byes ? el('div', {}, el('b', { text: pctT(mine.bye) }), el('small', { text: 'to get a bye' })) : null,
-          el('div', {}, el('b', { text: `${ord1(mine.best)}–${ord1(mine.worst)}` }), el('small', { text: 'best to worst seed' }))),
+          el('div', {}, el('b', { text: `${ord1(mine.best)}–${ord1(mine.worst)}` }), el('small', { text: 'best to worst seed' })),
+          mine.title != null ? el('div', {}, el('b', { text: pctT(mine.title) }), el('small', { text: 'to win the title' })) : null),
         el('p', { text: sentence }),
         n ? el('div', { class: 'rc-paths' }, ...pathRows) : null,
         el('div', { class: 'rc-scens' }, raceScen(me, mine, 'best', spots), raceScen(me, mine, 'worst', spots)),
@@ -3363,20 +3418,21 @@
     const order = [...D.teams].sort((a, b) => (a.seed || 99) - (b.seed || 99));
     const tbl = el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl rc-tbl' },
       el('thead', {}, el('tr', {}, el('th', { text: 'Now' }), el('th', { text: 'Team' }), el('th', { class: 'n', text: 'Record' }), el('th', { class: 'n wide', text: 'Pts for' }),
-        el('th', { class: 'n' }, 'Playoffs', el('small', { text: 'odds' })), byes ? el('th', { class: 'n wide' }, 'Bye', el('small', { text: 'odds' })) : null,
+        el('th', { class: 'n' }, 'Playoffs', el('small', { text: 'odds' })), byes ? el('th', { class: 'n wide' }, 'Bye', el('small', { text: 'odds' })) : null, el('th', { class: 'n', title: 'Chance to win the title: makes the playoffs, then the bracket played out with each team’s playoff power rating' }, 'Title', el('small', { text: 'odds' })),
         el('th', { class: 'n' }, 'Best', el('small', { text: 'case' })), el('th', { class: 'n' }, 'Worst', el('small', { text: 'case' })),
         el('th', { class: 'n wide' }, 'Win out', el('small', { text: 'odds' })), el('th', { class: 'n wide' }, 'Lose out', el('small', { text: 'odds' })), el('th', { text: 'Status' }))),
       el('tbody', {}, ...order.map((t) => { const x = model.teams[t.id], st = RSTAT[x.status];
         const tr = el('tr', { class: 'rc-row-t ' + (t.id === me ? 'me ' : '') + (t.seed === spots ? 'cut ' : '') + (raceRow === t.id ? 'open' : ''), title: 'Tap for best and worst case' },
           el('td', { class: 'n muted', text: t.seed ? ord1(t.seed) : '' }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
           el('td', { class: 'n', text: `${t.w}-${t.l}` }), el('td', { class: 'n wide', text: f1(t.pf) }),
-          el('td', { class: 'n b' }, oddsT(x), el('span', { class: 'us-bar' }, el('i', { style: `width:${Math.round(x.odds)}%` }))), byes ? el('td', { class: 'n wide', text: pctT(x.bye) }) : null,
+          el('td', { class: 'n b' }, oddsT(x), dlt(t.id, 'odds'), el('span', { class: 'us-bar' }, el('i', { style: `width:${Math.round(x.odds)}%` }))), byes ? el('td', { class: 'n wide' }, pctT(x.bye), dlt(t.id, 'bye')) : null,
+          el('td', { class: 'n' }, x.title == null ? '–' : pctT(x.title), dlt(t.id, 'title')),
           el('td', { class: 'n' + (x.best <= spots ? ' good' : ' bad'), text: ord1(x.best) }), el('td', { class: 'n' + (x.worst <= spots ? ' good' : ' bad'), text: ord1(x.worst) }),
           el('td', { class: 'n wide', text: x.games ? pctT(x.paths[x.games]) : '–' }), el('td', { class: 'n wide', text: x.games ? pctT(x.paths[0]) : '–' }),
           el('td', {}, el('span', { class: 'rc-chip ' + st[1], text: st[0] })));
         tr.onclick = () => { raceRow = raceRow === t.id ? null : t.id; renderRace(); };
         if (raceRow !== t.id) return [tr];
-        const det = el('tr', { class: 'rc-det' }, el('td', { colspan: '11' }, el('div', { class: 'rc-scens' }, raceScen(t.id, x, 'best', spots), raceScen(t.id, x, 'worst', spots)),
+        const det = el('tr', { class: 'rc-det' }, el('td', { colspan: '12' }, el('div', { class: 'rc-scens' }, raceScen(t.id, x, 'best', spots), raceScen(t.id, x, 'worst', spots)),
           x.root.length ? el('p', { class: 'note' }, 'Biggest swing games: ', x.root.map((r) => `${tm(r.want).owner} over ${tm(r.over).owner} (wk ${r.wk}, ±${Math.round(r.delta)})`).join(' · ')) : null));
         return [tr, det];
       }).flat())));
@@ -3390,7 +3446,9 @@
         ...gs.map((g) => {
           const k = `${w}-${g.h}-${g.a}`, open = !!raceOpen[k], hp = Math.round(100 * g.hwin);
           const sw = (id) => { const s = g.swing[id]; return s ? `win: ${pctT(s.win)} · lose: ${pctT(s.lose)}` : ''; };
-          const side = (id, pts, p) => el('div', { class: 'rc-side' + (id === me ? ' me' : '') }, el('b', { text: tm(id).owner }), el('span', { class: 'rc-pts', text: f1(pts) }), el('small', { text: `${p}% to win` }), el('small', { class: 'muted', text: `Playoff odds if they ${sw(id)}` }));
+          const gk = `${g.wk}-${g.h}-${g.a}`, decided = g.live && (g.p === 0 || g.p === 1) && !raceWhat[gk];
+          const pick = (id) => { if (decided) return null; const on = raceWhat[gk] === id; const b = el('button', { type: 'button', class: 'rc-pick' + (on ? ' on' : ''), text: on ? '✓ Winner (tap to undo)' : 'Make them win' }); b.onclick = () => { if (on) delete raceWhat[gk]; else raceWhat[gk] = id; renderRace(); }; return b; };
+          const side = (id, pts, p) => el('div', { class: 'rc-side' + (id === me ? ' me' : '') }, el('b', { text: tm(id).owner }), el('span', { class: 'rc-pts', text: f1(pts) }), el('small', { text: raceWhat[gk] ? (raceWhat[gk] === id ? 'Wins (what-if)' : 'Loses (what-if)') : decided ? (g.p === (id === g.h ? 1 : 0) ? 'Won' : 'Lost') : `${p}% to win` }), el('small', { class: 'muted', text: `Playoff odds if they ${sw(id)}` }), pick(id));
           const btn = g.live ? null : el('button', { class: 'linkbtn rc-more', type: 'button', text: open ? 'Hide lineups ▴' : 'Every player ▾' });
           if (btn) btn.onclick = () => { raceOpen[k] = !open; renderRace(); };
           const lu = (id) => { const L = lineups[w] && lineups[w][id]; if (!L) return null; const opp = RACE.opp[w] || {};
@@ -3403,7 +3461,16 @@
             open ? el('div', { class: 'rc-lus' }, lu(g.h), lu(g.a)) : null);
         }));
     });
-    host.replaceChildren(...[head, path, all, ...gameCards].filter(Boolean));
+    let whatCard = null;
+    if (what) {
+      const reset = el('button', { class: 'btn ghost', type: 'button', text: 'Reset' }); reset.onclick = () => { raceWhat = {}; renderRace(); };
+      whatCard = el('div', { class: 'card rc-what' }, el('div', { class: 'row-head' }, el('h3', { text: `What-if: ${picked.length} result${picked.length === 1 ? '' : 's'} picked` }), reset),
+        el('p', {}, picked.map((g) => `Wk ${g.wk}: ${tm(raceWhat[keyOf(g)]).owner} over ${tm(raceWhat[keyOf(g)] === g.h ? g.a : g.h).owner}`).join(' · ')),
+        el('p', { class: 'note', text: 'Everything on this page now assumes those results. Green/red numbers show the change from the real odds.' }));
+    } else {
+      whatCard = el('p', { class: 'note rc-whathint', text: '💡 What-if: in the matchups below, tap “Make them win” on any team and the whole page recalculates.' });
+    }
+    host.replaceChildren(...[head, whatCard, path, all, ...raceCards(model, power, powerLU, spots, me, dlt), ...gameCards].filter(Boolean));
   }
   function renderLeagueTab() {
     $$('#lsubnav button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lv === leagueView)));

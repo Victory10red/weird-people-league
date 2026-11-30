@@ -14,7 +14,7 @@ const LOAD = { wire: fetchWire, injuries: fetchInjuries, depth: fetchDepth, next
 export default async function handler(req, res) {
   const k = String((req.query || {}).k || '');
   if (!LOAD[k]) return res.status(400).json({ error: 'Unknown' });
-  const run = redis(), key = `players:${k}`;
+  const run = redis(), key = `players:v2:${k}`;
   try {
     let data = null;
     if (run) { try { const [hit] = await run([['GET', key]]); if (hit) data = JSON.parse(hit); } catch { /* cache optional */ } }
