@@ -3443,7 +3443,9 @@
     }
     const recTxt = (id) => { const r = projRec[id]; if (!r.left) return `${r.w}-${r.l}`; const w = Math.round(r.w + r.ew); return `≈${w}-${r.w + r.l + r.left - w}`; };
     const recTitle = (id) => { const r = projRec[id]; return r.left ? `${r.w}-${r.l} with the results you picked, ${r.left} game${r.left === 1 ? '' : 's'} still open (${r.w}-${r.l + r.left} to ${r.w + r.left}-${r.l})` : 'Final record with the results you picked'; };
-    const likelySeed = (id) => { const sd = model.teams[id].seeds; let k = 1; for (let i = 1; i < sd.length; i++) if (sd[i] > sd[k]) k = i; return k; };
+    // one team per seed: going down the seeds, each goes to the team most likely to finish there
+    const seedAssign = {}; { const taken = new Set(); for (let k = 1; k <= D.teams.length; k++) { let best = null, bp = -1; for (const t of D.teams) { if (taken.has(t.id)) continue; const pk = model.teams[t.id].seeds[k] || 0; if (pk > bp || (pk === bp && best != null && (projRec[t.id].w + projRec[t.id].ew) > (projRec[best].w + projRec[best].ew))) { bp = pk; best = t.id; } } taken.add(best); seedAssign[best] = k; } }
+    const likelySeed = (id) => seedAssign[id];
     const verdict = (id) => { const x = model.teams[id], o = x.status === 'out' ? 0 : x.status === 'clinched' || x.status === 'clinchedbye' ? 100 : x.odds;
       return o >= 99.5 ? ['In', 'good'] : o < 0.5 ? ['Out', 'bad'] : o >= 50 ? [`Likely in · ${Math.round(o)}%`, 'ok'] : [`Likely out · ${Math.round(o)}%`, 'warn']; };
     const wkTxt = [...new Set(games.map((g) => g.wk))].map((w) => `week ${w}${games.some((g) => g.wk === w && g.live) ? ' (in progress)' : ''}`).join(', ');
