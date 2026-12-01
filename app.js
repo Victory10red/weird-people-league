@@ -3433,6 +3433,19 @@
     // only a clinched team shows 100%, only an eliminated one 0%
     const dlt = (id, k) => { if (!what) return null; const d = model.teams[id][k] - base.teams[id][k]; return Math.abs(d) >= 1 ? el('small', { class: d > 0 ? 'up' : 'down', text: ` ${d > 0 ? '+' : ''}${Math.round(d)}` }) : null; };
     const oddsT = (x) => (x.status === 'clinched' || x.status === 'clinchedbye' ? '100%' : x.status === 'out' ? '0%' : x.odds >= 99.5 ? '>99%' : x.odds < 0.5 ? '<1%' : `${Math.round(x.odds)}%`);
+    // projected final record: results you picked (and finished games) are wins/losses, the rest count by win chance
+    const projRec = {};
+    for (const t of D.teams) projRec[t.id] = { w: t.w, l: t.l, ew: 0, left: 0 };
+    for (const g of model.games) {
+      const pick = raceWhat[keyOf(g)], done = g.live && (g.p === 0 || g.p === 1);
+      if (pick || done) { const win = pick || (g.p === 1 ? g.h : g.a), lose = win === g.h ? g.a : g.h; projRec[win].w++; projRec[lose].l++; }
+      else { projRec[g.h].ew += g.hwin; projRec[g.a].ew += 1 - g.hwin; projRec[g.h].left++; projRec[g.a].left++; }
+    }
+    const recTxt = (id) => { const r = projRec[id]; if (!r.left) return `${r.w}-${r.l}`; const w = Math.round(r.w + r.ew); return `≈${w}-${r.w + r.l + r.left - w}`; };
+    const recTitle = (id) => { const r = projRec[id]; return r.left ? `${r.w}-${r.l} with the results you picked, ${r.left} game${r.left === 1 ? '' : 's'} still open (${r.w}-${r.l + r.left} to ${r.w + r.left}-${r.l})` : 'Final record with the results you picked'; };
+    const likelySeed = (id) => { const sd = model.teams[id].seeds; let k = 1; for (let i = 1; i < sd.length; i++) if (sd[i] > sd[k]) k = i; return k; };
+    const verdict = (id) => { const x = model.teams[id], o = x.status === 'out' ? 0 : x.status === 'clinched' || x.status === 'clinchedbye' ? 100 : x.odds;
+      return o >= 99.5 ? ['In', 'good'] : o < 0.5 ? ['Out', 'bad'] : o >= 50 ? [`Likely in · ${Math.round(o)}%`, 'ok'] : [`Likely out · ${Math.round(o)}%`, 'warn']; };
     const wkTxt = [...new Set(games.map((g) => g.wk))].map((w) => `week ${w}${games.some((g) => g.wk === w && g.live) ? ' (in progress)' : ''}`).join(', ');
     const head = el('div', { class: 'card' }, el('div', { class: 'row-head' }, el('h3', { text: 'Playoff race' }), el('span', { class: 'pill', text: `Top ${spots} make it${byes ? `, top ${byes} get a bye` : ''}` })),
       el('p', { class: 'note', text: `What’s left: ${wkTxt}. Each future game uses ESPN’s projection for every player on both rosters, set into each team’s best lineup (byes count as zero), then the rest of the season is played out ${model.N.toLocaleString()} times. Best and worst case come from checking every possible win/loss combination, with ties broken by points (projected).` }));
@@ -3460,14 +3473,14 @@
     // everyone
     const order = [...D.teams].sort((a, b) => (a.seed || 99) - (b.seed || 99));
     const tbl = el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl rc-tbl' },
-      el('thead', {}, el('tr', {}, el('th', { text: 'Now' }), el('th', { text: 'Team' }), el('th', { class: 'n', text: 'Record' }), el('th', { class: 'n wide', text: 'Pts for' }),
+      el('thead', {}, el('tr', {}, el('th', { text: 'Now' }), el('th', { text: 'Team' }), el('th', { class: 'n', text: 'Record' }), el('th', { class: 'n' }, 'Proj.', el('small', { text: 'record' })), el('th', { class: 'n wide', text: 'Pts for' }),
         el('th', { class: 'n' }, 'Playoffs', el('small', { text: 'odds' })), byes ? el('th', { class: 'n wide' }, 'Bye', el('small', { text: 'odds' })) : null, el('th', { class: 'n', title: 'Chance to win the title: makes the playoffs, then the bracket played out with each team’s playoff power rating' }, 'Title', el('small', { text: 'odds' })),
         el('th', { class: 'n' }, 'Best', el('small', { text: 'case' })), el('th', { class: 'n' }, 'Worst', el('small', { text: 'case' })),
         el('th', { class: 'n wide' }, 'Win out', el('small', { text: 'odds' })), el('th', { class: 'n wide' }, 'Lose out', el('small', { text: 'odds' })), el('th', { text: 'Status' }))),
       el('tbody', {}, ...order.map((t) => { const x = model.teams[t.id], st = RSTAT[x.status];
         const tr = el('tr', { class: 'rc-row-t ' + (t.id === me ? 'me ' : '') + (t.seed === spots ? 'cut ' : '') + (raceRow === t.id ? 'open' : ''), title: 'Tap for best and worst case' },
           el('td', { class: 'n muted', text: t.seed ? ord1(t.seed) : '' }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
-          el('td', { class: 'n', text: `${t.w}-${t.l}` }), el('td', { class: 'n wide', text: f1(t.pf) }),
+          el('td', { class: 'n', text: `${t.w}-${t.l}` }), el('td', { class: 'n b', title: recTitle(t.id), text: recTxt(t.id) }), el('td', { class: 'n wide', text: f1(t.pf) }),
           el('td', { class: 'n b' }, oddsT(x), dlt(t.id, 'odds'), el('span', { class: 'us-bar' }, el('i', { style: `width:${Math.round(x.odds)}%` }))), byes ? el('td', { class: 'n wide' }, pctT(x.bye), dlt(t.id, 'bye')) : null,
           el('td', { class: 'n' }, x.title == null ? '–' : pctT(x.title), dlt(t.id, 'title')),
           el('td', { class: 'n' + (x.best <= spots ? ' good' : ' bad'), text: ord1(x.best) }), el('td', { class: 'n' + (x.worst <= spots ? ' good' : ' bad'), text: ord1(x.worst) }),
@@ -3475,7 +3488,7 @@
           el('td', {}, el('span', { class: 'rc-chip ' + st[1], text: st[0] })));
         tr.onclick = () => { raceRow = raceRow === t.id ? null : t.id; renderRace(); };
         if (raceRow !== t.id) return [tr];
-        const det = el('tr', { class: 'rc-det' }, el('td', { colspan: '12' }, el('div', { class: 'rc-scens' }, raceScen(t.id, x, 'best', spots), raceScen(t.id, x, 'worst', spots)),
+        const det = el('tr', { class: 'rc-det' }, el('td', { colspan: '13' }, el('div', { class: 'rc-scens' }, raceScen(t.id, x, 'best', spots), raceScen(t.id, x, 'worst', spots)),
           x.root.length ? el('p', { class: 'note' }, 'Biggest swing games: ', x.root.map((r) => `${tm(r.want).owner} over ${tm(r.over).owner} (wk ${r.wk}, ±${Math.round(r.delta)})`).join(' · ')) : null));
         return [tr, det];
       }).flat())));
@@ -3520,7 +3533,15 @@
       el('div', { class: 'row-head' }, el('h3', { text: what ? `What-if: ${picked.length} result${picked.length === 1 ? '' : 's'} picked` : 'What-if' }), what ? reset : null),
       el('p', { class: 'note', text: what ? 'Everything on this page now assumes the winners you picked. Green/red numbers show the change from the real odds. Tap a pick again to undo it.' : 'Tap who you think wins any game and the whole page recalculates: odds, best and worst case, title odds, root-for lists.' }),
       el('div', { class: 'rc-wgrid' }, ...[...new Set(open.map((g) => g.wk))].map((wk) => el('div', { class: 'rc-wwk' }, el('small', { text: `Week ${wk}` }),
-        ...open.filter((g) => g.wk === wk).map((g) => el('div', { class: 'rc-wg' }, pickBtn(g, g.h), el('span', { class: 'muted', text: `${Math.round(100 * g.hwin)}–${100 - Math.round(100 * g.hwin)}` }), pickBtn(g, g.a)))))));
+        ...open.filter((g) => g.wk === wk).map((g) => el('div', { class: 'rc-wg' }, pickBtn(g, g.h), el('span', { class: 'muted', text: `${Math.round(100 * g.hwin)}–${100 - Math.round(100 * g.hwin)}` }), pickBtn(g, g.a)))))),
+      el('div', { class: 'rc-proj' }, el('h4', { text: what ? 'Projected final standings with your picks' : 'Projected final standings' }),
+        el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl rc-tbl' },
+          el('thead', {}, el('tr', {}, el('th', { class: 'n', text: 'Seed' }), el('th', { text: 'Team' }), el('th', { class: 'n' }, 'Record', el('small', { text: 'projected' })), el('th', { class: 'n wide' }, 'Now'), el('th', { text: 'Playoffs' }))),
+          el('tbody', {}, ...[...D.teams].sort((a, b) => likelySeed(a.id) - likelySeed(b.id) || (projRec[b.id].w + projRec[b.id].ew) - (projRec[a.id].w + projRec[a.id].ew)).map((t, i, arr) => { const v = verdict(t.id), k = likelySeed(t.id);
+            return el('tr', { class: (t.id === me ? 'me ' : '') + (i === spots - 1 ? 'cut' : '') }, el('td', { class: 'n b', text: ord(k) }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
+              el('td', { class: 'n b', title: recTitle(t.id), text: recTxt(t.id) }), el('td', { class: 'n wide muted', text: `${t.w}-${t.l}` }),
+              el('td', {}, el('span', { class: 'rc-chip ' + v[1], text: v[0] + (k <= byes && (model.teams[t.id].bye >= 50) ? ' · bye' : '') }))); })))),
+        el('p', { class: 'note', text: 'Records count the winners you picked; games you haven’t picked count by each side’s chance (≈). Seed = most likely finish; ties go to points scored. “In” / “Out” only once it’s certain.' })));
     // projected bracket: the most likely team at each seed (given any what-ifs), games decided by playoff power
     let bracketCard = null;
     if (spots === 6 || spots === 4) {

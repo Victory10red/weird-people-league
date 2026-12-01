@@ -923,3 +923,5 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .rc-champ { margin-top: 8px; padding: 10px; border-radius: 10px; text-align: center; font-weight: 700; background: color-mix(in srgb, #f2b705 18%, var(--panel)); }
 .rc-br { min-width: 640px; }
 @media (max-width: 620px) { .rc-wkhdr { grid-template-columns: 1fr auto; } .rc-wkhdr .muted { grid-column: 1; } }
+
+.rc-proj { margin-top: 14px; } .rc-proj h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
