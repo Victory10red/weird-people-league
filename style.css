@@ -925,3 +925,9 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 @media (max-width: 620px) { .rc-wkhdr { grid-template-columns: 1fr auto; } .rc-wkhdr .muted { grid-column: 1; } }
 
 .rc-proj { margin-top: 14px; } .rc-proj h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
+.rc-wt { display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 52px; padding: 4px 6px; border-radius: 8px; border: 1px dashed var(--line); background: transparent; color: var(--muted); cursor: pointer; font: 600 11.5px Inter, sans-serif; line-height: 1.2; }
+.rc-wt small { font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.rc-wt:hover { color: var(--fg); border-color: var(--accent); }
+.rc-wt.on { border-style: solid; background: var(--warn, #b7791f); border-color: var(--warn, #b7791f); color: #fff; }
+.rc-vs { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.rc-tie { padding: 4px 10px; font-size: 11px; }

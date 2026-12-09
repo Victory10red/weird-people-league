@@ -3318,12 +3318,12 @@
     // today's roster including players on IR who are due back
     const gl = Math.max(1, (D.sim && D.sim.games_left) || 1), power = {}, powerLU = {};
     for (const t of D.teams) { const L2 = RaceModel.bestLineup((D.rosters[t.id] || []).map((r) => ({ ...r, id: r.pid, team: r.nfl, v: (r.ros || 0) / gl }))); power[t.id] = L2.total; powerLU[t.id] = L2; }
-    const teamsIn = D.teams.map((t) => ({ id: t.id, w: t.w, l: t.l, pf: t.pf }));
+    const teamsIn = D.teams.map((t) => ({ id: t.id, w: t.w + (t.t || 0) / 2, l: t.l + (t.t || 0) / 2, pf: t.pf })); // a tie = half a win
     const model = RaceModel.run({ teams: teamsIn, games, spots, byes, sd, N: 20000, power });
     // what-if: results you picked count as final
     const keyOf = (g) => `${g.wk}-${g.h}-${g.a}`;
     const picked = games.filter((g) => raceWhat[keyOf(g)]);
-    const what = picked.length ? RaceModel.run({ teams: teamsIn, games: games.map((g) => (raceWhat[keyOf(g)] ? { ...g, live: true, p: raceWhat[keyOf(g)] === g.h ? 1 : 0 } : g)), spots, byes, sd, N: 15000, power }) : null;
+    const what = picked.length ? RaceModel.run({ teams: teamsIn, games: games.map((g) => { const pk = raceWhat[keyOf(g)]; return !pk ? g : pk === 'tie' ? { ...g, tie: true } : { ...g, live: true, p: pk === g.h ? 1 : 0 }; }), spots, byes, sd, N: 15000, power }) : null;
     return { model: what || model, base: model, what: !!what, picked, keyOf, lineups, spots, byes, games, power, powerLU };
   }
   // Playoff power rating and the fantasy playoff schedule (weeks after the regular season)
@@ -3435,16 +3435,17 @@
     const oddsT = (x) => (x.status === 'clinched' || x.status === 'clinchedbye' ? '100%' : x.status === 'out' ? '0%' : x.odds >= 99.5 ? '>99%' : x.odds < 0.5 ? '<1%' : `${Math.round(x.odds)}%`);
     // projected final record: results you picked (and finished games) are wins/losses, the rest count by win chance
     const projRec = {};
-    for (const t of D.teams) projRec[t.id] = { w: t.w, l: t.l, ew: 0, left: 0 };
+    for (const t of D.teams) projRec[t.id] = { w: t.w, l: t.l, t: t.t || 0, ew: 0, left: 0 };
     for (const g of model.games) {
       const pick = raceWhat[keyOf(g)], done = g.live && (g.p === 0 || g.p === 1);
-      if (pick || done) { const win = pick || (g.p === 1 ? g.h : g.a), lose = win === g.h ? g.a : g.h; projRec[win].w++; projRec[lose].l++; }
+      if (pick === 'tie') { projRec[g.h].t++; projRec[g.a].t++; }
+      else if (pick || done) { const win = pick || (g.p === 1 ? g.h : g.a), lose = win === g.h ? g.a : g.h; projRec[win].w++; projRec[lose].l++; }
       else { projRec[g.h].ew += g.hwin; projRec[g.a].ew += 1 - g.hwin; projRec[g.h].left++; projRec[g.a].left++; }
     }
-    const recTxt = (id) => { const r = projRec[id]; if (!r.left) return `${r.w}-${r.l}`; const w = Math.round(r.w + r.ew); return `≈${w}-${r.w + r.l + r.left - w}`; };
-    const recTitle = (id) => { const r = projRec[id]; return r.left ? `${r.w}-${r.l} with the results you picked, ${r.left} game${r.left === 1 ? '' : 's'} still open (${r.w}-${r.l + r.left} to ${r.w + r.left}-${r.l})` : 'Final record with the results you picked'; };
+    const recTxt = (id) => { const r = projRec[id], tt = r.t ? `-${r.t}` : ''; if (!r.left) return `${r.w}-${r.l}${tt}`; const w = Math.round(r.w + r.ew); return `≈${w}-${r.w + r.l + r.left - w}${tt}`; };
+    const recTitle = (id) => { const r = projRec[id], tt = r.t ? `-${r.t}` : ''; return (r.t ? `${r.t} tie${r.t === 1 ? '' : 's'}, each counts as half a win. ` : '') + (r.left ? `${r.w}-${r.l}${tt} with the results you picked, ${r.left} game${r.left === 1 ? '' : 's'} still open (${r.w}-${r.l + r.left}${tt} to ${r.w + r.left}-${r.l}${tt})` : 'Final record with the results you picked'); };
     // one team per seed: going down the seeds, each goes to the team most likely to finish there
-    const seedAssign = {}; { const taken = new Set(); for (let k = 1; k <= D.teams.length; k++) { let best = null, bp = -1; for (const t of D.teams) { if (taken.has(t.id)) continue; const pk = model.teams[t.id].seeds[k] || 0; if (pk > bp || (pk === bp && best != null && (projRec[t.id].w + projRec[t.id].ew) > (projRec[best].w + projRec[best].ew))) { bp = pk; best = t.id; } } taken.add(best); seedAssign[best] = k; } }
+    const seedAssign = {}; { const taken = new Set(); for (let k = 1; k <= D.teams.length; k++) { let best = null, bp = -1; for (const t of D.teams) { if (taken.has(t.id)) continue; const pk = model.teams[t.id].seeds[k] || 0; if (pk > bp || (pk === bp && best != null && (projRec[t.id].w + projRec[t.id].t / 2 + projRec[t.id].ew) > (projRec[best].w + projRec[best].t / 2 + projRec[best].ew))) { bp = pk; best = t.id; } } taken.add(best); seedAssign[best] = k; } }
     const likelySeed = (id) => seedAssign[id];
     const verdict = (id) => { const x = model.teams[id], o = x.status === 'out' ? 0 : x.status === 'clinched' || x.status === 'clinchedbye' ? 100 : x.odds;
       return o >= 99.5 ? ['In', 'good'] : o < 0.5 ? ['Out', 'bad'] : o >= 50 ? [`Likely in · ${Math.round(o)}%`, 'ok'] : [`Likely out · ${Math.round(o)}%`, 'warn']; };
@@ -3514,7 +3515,9 @@
           const sw = (id) => { const s = g.swing[id]; return s ? `win: ${pctT(s.win)} · lose: ${pctT(s.lose)}` : ''; };
           const gk = `${g.wk}-${g.h}-${g.a}`, decided = g.live && (g.p === 0 || g.p === 1) && !raceWhat[gk];
           const pick = (id) => { if (decided) return null; const on = raceWhat[gk] === id; const b = el('button', { type: 'button', class: 'rc-pick' + (on ? ' on' : ''), text: on ? '✓ Winner (tap to undo)' : 'Make them win' }); b.onclick = () => { if (on) delete raceWhat[gk]; else raceWhat[gk] = id; renderRace(); }; return b; };
-          const side = (id, pts, p) => el('div', { class: 'rc-side' + (id === me ? ' me' : '') }, el('b', { text: tm(id).owner }), el('span', { class: 'rc-pts', text: f1(pts) }), el('small', { text: raceWhat[gk] ? (raceWhat[gk] === id ? 'Wins (what-if)' : 'Loses (what-if)') : decided ? (g.p === (id === g.h ? 1 : 0) ? 'Won' : 'Lost') : `${p}% to win` }), el('small', { class: 'muted', text: `Playoff odds if they ${sw(id)}` }), pick(id));
+          const tieOn = raceWhat[gk] === 'tie', tieB = decided ? null : el('button', { type: 'button', class: 'rc-pick rc-tie' + (tieOn ? ' on' : ''), title: 'A tie counts as half a win for both teams', text: tieOn ? '✓ Tie (undo)' : 'Tie' });
+          if (tieB) tieB.onclick = () => { if (tieOn) delete raceWhat[gk]; else raceWhat[gk] = 'tie'; renderRace(); };
+          const side = (id, pts, p) => el('div', { class: 'rc-side' + (id === me ? ' me' : '') }, el('b', { text: tm(id).owner }), el('span', { class: 'rc-pts', text: f1(pts) }), el('small', { text: raceWhat[gk] ? (raceWhat[gk] === 'tie' ? 'Ties (what-if)' : raceWhat[gk] === id ? 'Wins (what-if)' : 'Loses (what-if)') : decided ? (g.p === (id === g.h ? 1 : 0) ? 'Won' : 'Lost') : `${p}% to win` }), el('small', { class: 'muted', text: raceWhat[gk] ? `Playoff odds with this result: ${pctT(model.teams[id].odds)}` : `Playoff odds if they ${sw(id)}` }), pick(id));
           const btn = g.live ? null : el('button', { class: 'linkbtn rc-more', type: 'button', text: open ? 'Hide lineups ▴' : 'Every player ▾' });
           if (btn) btn.onclick = () => { raceOpen[k] = !open; renderRace(); };
           const lu = (id) => { const L = lineups[w] && lineups[w][id]; if (!L) return null; const opp = RACE.opp[w] || {};
@@ -3523,27 +3526,31 @@
                 el('span', { class: 'rc-pn' }, el('b', { text: s.p ? s.p.name : 'Empty' }), s.p ? el('small', { text: `${s.p.team} ${opp[s.p.team] ? (opp[s.p.team].home ? 'vs ' : '@ ') + opp[s.p.team].opp : 'BYE'}${s.p.inj && !/ACTIVE|NORMAL/.test(s.p.inj) ? ' · ' + injLetter(s.p.inj) : ''}` }) : null),
                 el('span', { class: 'nx-p', title: s.p && s.p.est ? 'No ESPN projection for this week yet: rest-of-season average' : '', text: s.p ? (s.p.bye ? 'BYE' : `${f1(s.p.v)}${s.p.est ? '*' : ''}`) : '–' }))),
               L.bench.filter((p) => p.v > 0).length ? el('small', { class: 'muted rc-bn', text: `Bench: ${L.bench.filter((p) => p.v > 0).sort((a, b) => b.v - a.v).slice(0, 4).map((p) => `${p.name} ${f1(p.v)}`).join(', ')}` }) : null); };
-          return el('div', { class: 'rc-game' }, el('div', { class: 'rc-row' }, side(g.h, g.mh, hp), el('span', { class: 'rc-vs', text: 'vs' }), side(g.a, g.ma, 100 - hp)), btn,
+          return el('div', { class: 'rc-game' }, el('div', { class: 'rc-row' }, side(g.h, g.mh, hp), el('span', { class: 'rc-vs' }, 'vs', tieB), side(g.a, g.ma, 100 - hp)), btn,
             open ? el('div', { class: 'rc-lus' }, lu(g.h), lu(g.a)) : null);
         }));
     });
     // what-if picker: every game still to be decided, one tap to pick a winner
     const open = model.games.filter((g) => !(g.live && (g.p === 0 || g.p === 1)) || raceWhat[keyOf(g)]);
     const pickBtn = (g, id) => { const k = keyOf(g), on = raceWhat[k] === id; const b = el('button', { type: 'button', class: 'rc-wb' + (on ? ' on' : '') + (id === me ? ' me' : ''), text: tm(id).owner }); b.onclick = () => { if (on) delete raceWhat[k]; else raceWhat[k] = id; renderRace(); }; return b; };
+    // middle button: shows the odds, tap it to make the game a tie
+    const tieBtn = (g) => { const k = keyOf(g), on = raceWhat[k] === 'tie', hp = Math.round(100 * (base.games.find((x) => keyOf(x) === k) || g).hwin);
+      const b = el('button', { type: 'button', class: 'rc-wt' + (on ? ' on' : ''), title: on ? 'Tie picked: half a win each. Tap to undo.' : `Win chances ${hp}–${100 - hp}. Tap to make it a tie.` }, el('b', { text: 'Tie' }), on ? null : el('small', { text: `${hp}–${100 - hp}` }));
+      b.onclick = () => { if (on) delete raceWhat[k]; else raceWhat[k] = 'tie'; renderRace(); }; return b; };
     const reset = el('button', { class: 'btn ghost', type: 'button', text: 'Reset' }); reset.onclick = () => { raceWhat = {}; renderRace(); };
     const whatCard = el('div', { class: 'card rc-what' + (what ? ' active' : '') },
       el('div', { class: 'row-head' }, el('h3', { text: what ? `What-if: ${picked.length} result${picked.length === 1 ? '' : 's'} picked` : 'What-if' }), what ? reset : null),
-      el('p', { class: 'note', text: what ? 'Everything on this page now assumes the winners you picked. Green/red numbers show the change from the real odds. Tap a pick again to undo it.' : 'Tap who you think wins any game and the whole page recalculates: odds, best and worst case, title odds, root-for lists.' }),
+      el('p', { class: 'note', text: what ? 'Everything on this page now assumes the results you picked. Green/red numbers show the change from the real odds. Tap a pick again to undo it.' : 'Tap who you think wins any game (or the middle button for a tie) and the whole page recalculates: odds, best and worst case, title odds, root-for lists.' }),
       el('div', { class: 'rc-wgrid' }, ...[...new Set(open.map((g) => g.wk))].map((wk) => el('div', { class: 'rc-wwk' }, el('small', { text: `Week ${wk}` }),
-        ...open.filter((g) => g.wk === wk).map((g) => el('div', { class: 'rc-wg' }, pickBtn(g, g.h), el('span', { class: 'muted', text: `${Math.round(100 * g.hwin)}–${100 - Math.round(100 * g.hwin)}` }), pickBtn(g, g.a)))))),
+        ...open.filter((g) => g.wk === wk).map((g) => el('div', { class: 'rc-wg' }, pickBtn(g, g.h), tieBtn(g), pickBtn(g, g.a)))))),
       el('div', { class: 'rc-proj' }, el('h4', { text: what ? 'Projected final standings with your picks' : 'Projected final standings' }),
         el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl rc-tbl' },
           el('thead', {}, el('tr', {}, el('th', { class: 'n', text: 'Seed' }), el('th', { text: 'Team' }), el('th', { class: 'n' }, 'Record', el('small', { text: 'projected' })), el('th', { class: 'n wide' }, 'Now'), el('th', { text: 'Playoffs' }))),
-          el('tbody', {}, ...[...D.teams].sort((a, b) => likelySeed(a.id) - likelySeed(b.id) || (projRec[b.id].w + projRec[b.id].ew) - (projRec[a.id].w + projRec[a.id].ew)).map((t, i, arr) => { const v = verdict(t.id), k = likelySeed(t.id);
+          el('tbody', {}, ...[...D.teams].sort((a, b) => likelySeed(a.id) - likelySeed(b.id) || (projRec[b.id].w + projRec[b.id].t / 2 + projRec[b.id].ew) - (projRec[a.id].w + projRec[a.id].t / 2 + projRec[a.id].ew)).map((t, i, arr) => { const v = verdict(t.id), k = likelySeed(t.id);
             return el('tr', { class: (t.id === me ? 'me ' : '') + (i === spots - 1 ? 'cut' : '') }, el('td', { class: 'n b', text: ord(k) }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
-              el('td', { class: 'n b', title: recTitle(t.id), text: recTxt(t.id) }), el('td', { class: 'n wide muted', text: `${t.w}-${t.l}` }),
+              el('td', { class: 'n b', title: recTitle(t.id), text: recTxt(t.id) }), el('td', { class: 'n wide muted', text: `${t.w}-${t.l}${t.t ? '-' + t.t : ''}` }),
               el('td', {}, el('span', { class: 'rc-chip ' + v[1], text: v[0] + (k <= byes && (model.teams[t.id].bye >= 50) ? ' · bye' : '') }))); })))),
-        el('p', { class: 'note', text: 'Records count the winners you picked; games you haven’t picked count by each side’s chance (≈). Seed = most likely finish; ties go to points scored. “In” / “Out” only once it’s certain.' })));
+        el('p', { class: 'note', text: 'Records count the results you picked (a tie is half a win each, shown as W-L-T); games you haven’t picked count by each side’s chance (≈). Seed = most likely finish; ties go to points scored. “In” / “Out” only once it’s certain.' })));
     // projected bracket: the most likely team at each seed (given any what-ifs), games decided by playoff power
     let bracketCard = null;
     if (spots === 6 || spots === 4) {
