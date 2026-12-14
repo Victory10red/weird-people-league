@@ -799,6 +799,7 @@
   function renderLeague() {
     renderRace();
     renderCards();
+    renderFair();
     table($('#t-power'), [
       { h: '#', k: 'power', n: 1 }, { h: 'Team', k: 'name' }, { h: 'Owner', k: 'owner', wide: 1 }, { h: 'Rec', k: 'w', f: (_, r) => `${r.w}-${r.l}` },
       { h: 'PF', k: 'pf', n: 1, f: f1, wide: 1 }, { h: 'All-play', k: 'allplay_w', f: (_, r) => `${r.allplay_w}-${r.allplay_l}`, wide: 1 },
@@ -837,6 +838,48 @@
       { h: 'Team', k: 'name' }, { h: 'Close games', k: 'cw', v: (r) => r.whatif.close_w - r.whatif.close_l, f: (_, r) => `${r.whatif.close_w}-${r.whatif.close_l}` },
       { h: 'Opp avg', k: 'pa', n: 1, v: (r) => r.whatif.pa_avg, f: f1 }, { h: 'Best-lineup rec', k: 'opt', v: (r) => r.whatif.opt_wins, f: (_, r) => `${r.whatif.opt_wins}-${D.league.done.length - r.whatif.opt_wins}` },
       { h: 'Swing ±', k: 'sd', n: 1, v: (r) => r.whatif.sd, f: f1 }, { h: 'Boom', k: 'boom', n: 1, v: (r) => r.whatif.boom }, { h: 'Bust', k: 'bust', n: 1, v: (r) => r.whatif.bust }], D.teams, { isMe: meRow });
+  }
+
+  // Fair standings: rank by points, all-play record and the record against every team's schedule
+  let fairSort = 'fair', fairOpen = null;
+  function renderFair() {
+    const host = $('#fair-card'); if (!host) return;
+    const N = D.league.done.length, ids = D.teams.map((t) => t.id), n = ids.length;
+    if (!N || !D.swap) { host.replaceChildren(el('h3', { text: 'Fair standings' }), el('p', { class: 'note', text: 'No games yet.' })); return; }
+    const rankBy = (val) => { const o = [...ids].sort((a, b) => val(b) - val(a) || T[b].pf - T[a].pf), r = {}; o.forEach((id, i) => { r[id] = i + 1; }); return r; };
+    const rows = ids.map((id) => { const t = T[id], sw = ids.map((o) => ({ o, w: D.swap[id][o] }));
+      const avg = sw.reduce((s, x) => s + x.w, 0) / n, ap = t.allplay_w / Math.max(1, t.allplay_w + t.allplay_l);
+      return { id, t, sw, avg, lo: Math.min(...sw.map((x) => x.w)), hi: Math.max(...sw.map((x) => x.w)), ap, beat: sw.filter((x) => x.o !== id && x.w > D.swap[id][id]).length }; });
+    const R = Object.fromEntries(rows.map((r) => [r.id, r]));
+    const rPF = rankBy((id) => T[id].pf), rAP = rankBy((id) => R[id].ap), rSW = rankBy((id) => R[id].avg), rAct = rankBy((id) => T[id].w + (T[id].t || 0) / 2);
+    for (const r of rows) r.score = (rPF[r.id] + rAP[r.id] + rSW[r.id]) / 3;
+    const rFair = rankBy((id) => -R[id].score);
+    const sorts = { fair: (r) => rFair[r.id], pf: (r) => rPF[r.id], ap: (r) => rAP[r.id], sw: (r) => rSW[r.id], act: (r) => rAct[r.id] };
+    const list = [...rows].sort((a, b) => sorts[fairSort](a) - sorts[fairSort](b));
+    const rec = (w, l, tt) => `${w}-${l}${tt ? '-' + tt : ''}`;
+    const th = (k, label, sub, title) => { const b = el('th', { class: 'n' + (fairSort === k ? ' on' : ''), title, style: 'cursor:pointer' }, label + (fairSort === k ? ' ▾' : ''), sub ? el('small', { text: sub }) : null); b.onclick = () => { fairSort = k; renderFair(); }; return b; };
+    const move = (id) => { const d = rAct[id] - rFair[id]; return el('span', { class: 'fr-mv ' + (d > 0 ? 'good' : d < 0 ? 'bad' : 'muted'), title: d > 0 ? `Plays like the ${ord(rFair[id])} team but sits ${ord(rAct[id])} in the standings` : d < 0 ? `Sits ${ord(rAct[id])} in the standings but plays like the ${ord(rFair[id])} team` : 'Standings match how they’ve played', text: d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–' }); };
+    const detail = (r) => { const t = r.t, sorted = [...r.sw].sort((a, b) => b.w - a.w), act = D.swap[r.id][r.id];
+      return el('tr', { class: 'fr-det' }, el('td', { colspan: 8 },
+        el('p', { text: `${t.owner} has the ${ord(rPF[r.id])}-most points (${f1(t.pf)}), went ${rec(t.allplay_w, t.allplay_l)} playing everyone every week (${Math.round(100 * r.ap)}%), and would average ${f1(r.avg)}-${f1(N - r.avg)} across all ${n} schedules. ${r.beat ? `${r.beat} of the other ${n - 1} schedules would have been better than their own.` : 'No other schedule would have been better than their own.'}` }),
+        el('div', { class: 'fr-sw' }, ...sorted.map((x) => el('span', { class: 'fr-chip' + (x.o === r.id ? ' own' : x.w > act ? ' good' : x.w < act ? ' bad' : ''), title: x.o === r.id ? 'Their actual schedule' : `With ${tm(x.o).owner}'s schedule` }, el('b', { text: `${x.w}-${N - x.w}` }), el('small', { text: x.o === r.id ? 'actual' : tm(x.o).owner }))))) ); };
+    host.replaceChildren(
+      el('h3', { text: 'Fair standings' }),
+      el('p', { class: 'note', text: `Who’s actually been best, with schedule luck taken out. Fair rank averages three ranks: total points, all-play record (your score against all ${n - 1} other teams every week) and your average record with each person’s schedule. Tap a column to sort by it, tap a team for every schedule.` }),
+      el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl fr-tbl' },
+        el('thead', {}, el('tr', {}, th('fair', 'Fair', 'rank', 'Average of the points, all-play and every-schedule ranks'), el('th', { text: 'Team' }),
+          th('act', 'Record', 'actual', 'Real record and standing'), th('pf', 'Points', 'total', 'Total points scored'), th('ap', 'All-play', `vs all ${n - 1}`, 'Record if you played every team every week'),
+          th('sw', 'Every schedule', 'average', `Average record with each of the ${n} schedules (yours included), and the worst to best`), el('th', { class: 'n', title: 'Fair rank vs actual standing', text: 'vs real' }))),
+        el('tbody', {}, ...list.flatMap((r) => { const t = r.t, on = fairOpen === r.id;
+          const tr = el('tr', { class: (r.id === team ? 'me ' : '') + 'fr-row' + (on ? ' open' : ''), style: 'cursor:pointer' },
+            el('td', { class: 'n b', text: rFair[r.id] }), el('td', { class: 'pl-nm' }, el('b', { text: t.owner }), el('small', { text: t.name })),
+            el('td', { class: 'n' }, rec(t.w, t.l, t.t), el('small', { text: ord(rAct[r.id]) })),
+            el('td', { class: 'n' }, f1(t.pf), el('small', { text: ord(rPF[r.id]) })),
+            el('td', { class: 'n' }, rec(t.allplay_w, t.allplay_l), el('small', { text: `${Math.round(100 * r.ap)}% · ${ord(rAP[r.id])}` })),
+            el('td', { class: 'n' }, `${f1(r.avg)}-${f1(N - r.avg)}`, el('small', { text: `${r.lo}–${r.hi} wins · ${ord(rSW[r.id])}` })),
+            el('td', { class: 'n' }, move(r.id)));
+          tr.onclick = () => { fairOpen = on ? null : r.id; renderFair(); };
+          return on ? [tr, detail(r)] : [tr]; })))));
   }
 
   function drawBump(host) {
