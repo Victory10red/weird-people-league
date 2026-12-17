@@ -3460,12 +3460,140 @@
       el('small', { class: 'muted', text: which === 'best' ? 'Root for these.' : 'What would do it.' }));
   }
   const RSTAT = { clinchedbye: ['Clinched a bye', 'good'], clinched: ['Clinched', 'good'], out: ['Eliminated', 'bad'], control: ['Controls own fate', 'ok'], help: ['Needs help', 'warn'] };
+  // ---------- the fantasy playoffs: every round, who can meet whom, and the odds ----------
+  let poOpen = null;
+  function poBuild() {
+    const L = D.league, spots = L.playoff_teams || 6, sd = L.sd || 25;
+    const wks = D.po_weeks && D.po_weeks.length ? D.po_weeks : [L.reg_weeks + 1, L.reg_weeks + 2, L.reg_weeks + 3];
+    const seeds = [...D.teams].sort((a, b) => (a.seed || 99) - (b.seed || 99)).map((t) => t.id);
+    const irs = new Set(Object.values(D.rosters).flat().filter((r) => r.slot === 'IR').map((r) => r.pid));
+    const PW = (RACE && RACE.projWeeks) || [], first = PW[0];
+    const rosPer = {}; const nflLeft = Math.max(1, 18 - L.week + 1);
+    for (const r of Object.values(D.rosters).flat()) rosPer[r.pid] = (r.ros || 0) / nflLeft;
+    // players: ESPN's weekly projections when we have them, otherwise today's rosters with a rest-of-season average
+    let players = RACE && RACE.players && RACE.players.length ? RACE.players.map((p) => ({ ...p, proj: { ...p.proj } })) : null;
+    if (players) for (const w of PW) { const have = players.filter((p) => p.proj[w] != null && p.proj[w] > 0).length; if (have < players.length * 0.3) for (const p of players) p.proj[w] = null; }
+    if (!players) players = Object.entries(D.rosters).flatMap(([tid, rs]) => rs.map((r) => ({ id: r.pid, name: r.name, pos: r.pos, team: r.nfl, onTeam: Number(tid), inj: r.inj || '', proj: {} })));
+    const proj = {}; // wk -> teamId -> { total, L, est }
+    for (const w of wks) {
+      proj[w] = {};
+      const opp = RACE && RACE.po && RACE.po[w] && Object.keys(RACE.po[w]).length ? RACE.po[w] : null;
+      for (const t of D.teams) {
+        const hurt = (p) => { const s = p.inj || ''; if (/INJURY_RESERVE|SUSPENSION/.test(s)) return 0; if (s === 'OUT') return w === first ? 0 : 0.5; if (s === 'DOUBTFUL') return w === first ? 0.3 : 0.8; if (s === 'QUESTIONABLE') return w === first ? 0.85 : 1; return 1; };
+        let est = 0;
+        const ps = players.filter((p) => p.onTeam === t.id && !irs.has(p.id)).map((p) => {
+          const bye = opp ? !opp[p.team] : false;
+          let v = p.proj[w], e = false;
+          if (v == null) { e = true; const o = PW.map((x) => p.proj[x]).filter((x) => x != null && x > 0); v = o.length ? o.reduce((a, b) => a + b, 0) / o.length : rosPer[p.id] || 0; }
+          return { ...p, bye, est: e, v: bye ? 0 : Math.round(v * hurt(p) * 10) / 10 };
+        });
+        const LU = RaceModel.bestLineup(ps); est = LU.slots.filter((s) => s.p && s.p.est).length;
+        proj[w][t.id] = { total: LU.total, L: LU, est: est >= 3 };
+      }
+    }
+    // one game: actual result, live odds, ESPN's matchup odds this week, or projected lineups
+    const po = D.po_games || [];
+    const game = (a, b, w) => {
+      const m = po.find((x) => x.wk === w && ((x.h === a && x.a === b) || (x.h === b && x.a === a)));
+      const flip = m && m.h !== a;
+      if (m && m.win && m.win !== 'UNDECIDED') { const aw = (m.win === 'HOME') !== flip; return { p: aw ? 1 : 0, sa: flip ? m.ap : m.hp, sb: flip ? m.hp : m.ap, src: 'final' }; }
+      if (LIVE && LIVE.week === w) { const g = LIVE.games.find((x) => (x.h.id === a && x.a.id === b) || (x.h.id === b && x.a.id === a));
+        if (g) { const f = g.h.id !== a, A = f ? g.a : g.h, B = f ? g.h : g.a; const p = f ? 1 - g.hwin : g.hwin; return { p: g.done ? (A.pts > B.pts ? 1 : 0) : p, sa: A.pts, sb: B.pts, ma: A.exp, mb: B.exp, src: g.done ? 'final' : A.pts || B.pts ? 'live' : 'espn' }; } }
+      if (w === L.week) { const g = (D.matchups || []).find((x) => x.wk === w && ((x.h === a && x.a === b) || (x.h === b && x.a === a)));
+        if (g) { const f = g.h !== a; return { p: f ? 1 - g.hwin : g.hwin, ma: f ? g.ap : g.hp, mb: f ? g.hp : g.ap, src: 'espn' }; } }
+      const ma = proj[w][a].total, mb = proj[w][b].total;
+      return { p: RaceModel.phi((ma - mb) / (sd * Math.SQRT2)), ma, mb, src: 'proj', est: proj[w][a].est || proj[w][b].est };
+    };
+    const [W1, W2, W3] = wks, S = seeds;
+    // round 1: 3 v 6 and 4 v 5; semis: 1 v the 4/5 winner, 2 v the 3/6 winner
+    const q36 = game(S[2], S[5], W1), q45 = game(S[3], S[4], W1);
+    const semiOpp = [{ [S[3]]: q45.p, [S[4]]: 1 - q45.p }, { [S[2]]: q36.p, [S[5]]: 1 - q36.p }];
+    const semis = [S[0], S[1]].map((top, i) => {
+      const opts = Object.entries(semiOpp[i]).map(([x, px]) => ({ id: Number(x), px, g: game(top, Number(x), W2) })).filter((o) => o.px > 0).sort((a, b) => b.px - a.px);
+      const reach = { [top]: opts.reduce((s, o) => s + o.px * o.g.p, 0) };
+      for (const o of opts) reach[o.id] = o.px * (1 - o.g.p);
+      return { top, opts, reach };
+    });
+    const finals = [];
+    for (const [a, pa] of Object.entries(semis[0].reach)) for (const [b, pb] of Object.entries(semis[1].reach)) { const px = pa * pb; if (px > 0) finals.push({ a: Number(a), b: Number(b), px, g: game(Number(a), Number(b), W3) }); }
+    finals.sort((x, y) => y.px - x.px);
+    const title = {}, reachF = {}, reachS = {};
+    for (const id of S.slice(0, spots)) { title[id] = 0; reachF[id] = (semis[0].reach[id] || 0) + (semis[1].reach[id] || 0); }
+    for (const f of finals) { title[f.a] += f.px * f.g.p; title[f.b] += f.px * (1 - f.g.p); }
+    reachS[S[0]] = 1; reachS[S[1]] = 1; for (const o of [...semis[0].opts, ...semis[1].opts]) reachS[o.id] = o.px;
+    // toilet bowl: the two round-1 losers of seeds 7-10 meet; that loser finishes last
+    const cons = po.filter((m) => m.wk === W1 && m.tier !== 'WINNERS_BRACKET' && S.slice(spots).includes(m.h)).map((m) => ({ h: m.h, a: m.a, g: game(m.h, m.a, W1) }));
+    const tb = cons.length === 2 ? (() => { const L0 = [{ [cons[0].a]: cons[0].g.p, [cons[0].h]: 1 - cons[0].g.p }, { [cons[1].a]: cons[1].g.p, [cons[1].h]: 1 - cons[1].g.p }];
+      const out = []; for (const [x, px] of Object.entries(L0[0])) for (const [y, py] of Object.entries(L0[1])) if (px * py > 0) out.push({ a: Number(x), b: Number(y), px: px * py, g: game(Number(x), Number(y), W2) });
+      const last = {}; for (const id of S.slice(spots)) last[id] = 0; for (const o of out) { last[o.a] += o.px * (1 - o.g.p); last[o.b] += o.px * o.g.p; }
+      return { games: out.sort((a, b) => b.px - a.px), last, inTB: { ...L0[0], ...L0[1] } }; })() : null;
+    return { wks, S, spots, proj, q36, q45, semis, finals, title, reachF, reachS, cons, tb };
+  }
+  function renderPoSched(host) {
+    const P = poBuild(), { wks, S, spots, proj, q36, q45, semis, finals, title, reachF, reachS, cons, tb } = P, [W1, W2, W3] = wks;
+    const me = ME || team, seedOf = Object.fromEntries(S.map((id, i) => [id, i + 1]));
+    const pctT = (v) => (v >= 0.9995 ? '100%' : v > 0 && v < 0.005 ? '<1%' : `${Math.round(100 * v)}%`);
+    const who = (id) => el('span', { class: 'po-who' + (id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: seedOf[id] }), el('b', { text: tm(id).owner }));
+    const stat = (g) => (g.src === 'final' ? 'Final' : g.src === 'live' ? 'Live' : g.src === 'espn' ? 'ESPN + Vegas projection' : g.est ? 'Projected lineups (estimated*)' : 'Projected lineups');
+    // a matchup row: both teams, scores (actual or projected) and the win chance
+    const vs = (a, b, g, px) => { const fin = g.src === 'final', live = g.src === 'live';
+      const sc = (s, m) => (fin || live ? f1(s) : m != null ? f1(m) : '–');
+      const pa = Math.round(100 * g.p);
+      return el('div', { class: 'po-g' + (a === me || b === me ? ' me' : '') + (fin ? ' fin' : '') },
+        px != null && px < 0.9995 ? el('div', { class: 'po-px', title: 'Chance this matchup happens' }, el('b', { text: pctT(px) }), el('small', { text: 'chance' })) : null,
+        el('div', { class: 'po-sides' },
+          el('div', { class: 'po-side' + (fin && g.p === 1 ? ' won' : fin ? ' lost' : '') }, who(a), el('span', { class: 'po-sc', text: sc(g.sa, g.ma) }), el('small', { class: 'po-wp', text: fin ? (g.p === 1 ? 'Won' : 'Lost') : `${pa}%` })),
+          el('div', { class: 'po-side' + (fin && g.p === 0 ? ' won' : fin ? ' lost' : '') }, who(b), el('span', { class: 'po-sc', text: sc(g.sb, g.mb) }), el('small', { class: 'po-wp', text: fin ? (g.p === 0 ? 'Won' : 'Lost') : `${100 - pa}%` })),
+          fin ? null : el('div', { class: 'po-bar', title: `${tm(a).owner} ${pa}% · ${tm(b).owner} ${100 - pa}%` }, el('i', { style: `width:${pa}%` })),
+          el('small', { class: 'muted po-src', text: live ? `Live · projected final ${f1(g.ma)}–${f1(g.mb)}` : stat(g) })));
+    };
+    const round = (title2, sub, ...kids) => el('div', { class: 'po-round' }, el('div', { class: 'po-rh' }, el('h4', { text: title2 }), el('small', { class: 'muted', text: sub })), ...kids);
+    const bye = (id) => el('div', { class: 'po-g bye' + (id === me ? ' me' : '') }, el('div', { class: 'po-sides' }, el('div', { class: 'po-side' }, who(id), el('span', { class: 'po-sc muted', text: 'BYE' }), el('small', { class: 'po-wp', text: 'into the semis' }))));
+    const schedCard = el('div', { class: 'card po-card' },
+      el('div', { class: 'row-head' }, el('h3', { text: `${D.league.year} playoff schedule` }), el('span', { class: 'pill', text: `Weeks ${W1}–${W3}` })),
+      el('p', { class: 'note', text: `Every round of the playoffs and every matchup that can still happen. Rounds that aren’t set yet show each possible opponent with the chance that matchup happens, both teams’ projected scores (ESPN’s weekly projection for every player, set into the best lineup, byes and injuries counted) and who’s favored. Win chances use the league’s ±${Math.round(D.league.sd || 25)}-point weekly swing.` }),
+      round(`Round 1 · Week ${W1}`, 'Top 2 seeds rest', bye(S[0]), bye(S[1]), vs(S[2], S[5], q36), vs(S[3], S[4], q45)),
+      round(`Semifinals · Week ${W2}`, '1 plays the 4/5 winner, 2 plays the 3/6 winner',
+        ...semis.map((sm, i) => el('div', { class: 'po-semi' }, el('div', { class: 'po-sh' }, el('b', { text: `${tm(sm.top).owner} vs the ${i === 0 ? '4/5' : '3/6'} winner` }), el('small', { class: 'muted', text: `${tm(sm.top).owner} reaches the final ${pctT(sm.reach[sm.top])}` })),
+          ...sm.opts.map((o) => vs(sm.top, o.id, o.g, o.px))))),
+      round(`Championship · Week ${W3}`, `${finals.length} possible finals, most likely first`,
+        ...finals.slice(0, poOpen === 'finals' ? 99 : 4).map((f) => vs(f.a, f.b, f.g, f.px)),
+        finals.length > 4 ? (() => { const b = el('button', { type: 'button', class: 'linkbtn rc-more', text: poOpen === 'finals' ? 'Show fewer ▴' : `All ${finals.length} possible finals ▾` }); b.onclick = () => { poOpen = poOpen === 'finals' ? null : 'finals'; renderRace(); }; return b; })() : null));
+    // every playoff team's road: opponent(s) each week with the chance and the win odds
+    const cell = (list) => el('td', {}, ...(list.length ? list.map((x) => el('div', { class: 'po-op' }, x)) : [el('span', { class: 'muted', text: '–' })]));
+    const line = (opp, px, p, w) => el('span', {}, el('b', { text: `vs ${tm(opp).owner}` }), el('small', { text: `${px < 0.9995 ? pctT(px) + ' · ' : ''}win ${pctT(p)}` }));
+    const pathRows = S.slice(0, spots).map((id) => {
+      const s = seedOf[id];
+      const r1 = s <= 2 ? [el('span', { class: 'muted', text: 'BYE' })] : [(() => { const g = s === 3 || s === 6 ? q36 : q45, a = s === 3 || s === 6 ? S[2] : S[3]; return line(a === id ? (s === 3 ? S[5] : S[4]) : a, 1, a === id ? g.p : 1 - g.p); })()];
+      const side = s === 1 || s === 4 || s === 5 ? 0 : 1, sm = semis[side];
+      const r2 = id === sm.top ? sm.opts.map((o) => line(o.id, o.px, o.g.p)) : sm.opts.filter((o) => o.id === id).map((o) => line(sm.top, o.px, 1 - o.g.p));
+      const r3 = finals.filter((f) => f.a === id || f.b === id).map((f) => line(f.a === id ? f.b : f.a, f.px, f.a === id ? f.g.p : 1 - f.g.p)).slice(0, 3);
+      const pw = wks.map((w) => `${f1(proj[w][id].total)}${proj[w][id].est ? '*' : ''}`).join(' / ');
+      return el('tr', { class: id === me ? 'me' : '' }, el('td', { class: 'n b', text: s }), el('td', { class: 'pl-nm' }, el('b', { text: tm(id).owner }), el('small', { title: `Projected best lineup, weeks ${wks.join(', ')}`, text: `proj ${pw}` })),
+        cell(r1), cell(r2), cell(r3), el('td', { class: 'n' }, pctT(reachF[id] || 0)), el('td', { class: 'n b' }, pctT(title[id] || 0)));
+    });
+    const pathCard = el('div', { class: 'card' }, el('h3', { text: 'Every team’s road' }),
+      el('p', { class: 'note', text: 'Who each playoff team could face each week: chance of that matchup, then chance to win it. Projected points are the best lineup each week (* = ESPN hasn’t posted that week for most players yet, so their recent projections stand in).' }),
+      el('div', { class: 'pl-wrap' }, el('table', { class: 'pl-tbl po-tbl' },
+        el('thead', {}, el('tr', {}, el('th', { class: 'n', text: 'Seed' }), el('th', { text: 'Team' }), el('th', { text: `Wk ${W1}` }), el('th', { text: `Wk ${W2}` }), el('th', { text: `Wk ${W3}` }), el('th', { class: 'n' }, 'Final', el('small', { text: 'reach' })), el('th', { class: 'n' }, 'Title', el('small', { text: 'odds' })))),
+        el('tbody', {}, ...pathRows))));
+    const tbCard = cons.length ? el('div', { class: 'card po-card' }, el('h3', { text: '🚽 Toilet Bowl' }),
+      el('p', { class: 'note', text: 'Seeds 7–10. Losers advance: the two week-1 losers meet, and whoever loses that finishes dead last.' }),
+      round(`Round 1 · Week ${W1}`, 'Lose and you move on', ...cons.map((c) => vs(c.h, c.a, c.g))),
+      tb ? round(`Toilet Bowl final · Week ${W2}`, 'Loser finishes last', ...tb.games.map((o) => vs(o.a, o.b, o.g, o.px)),
+        el('div', { class: 'po-last' }, ...S.slice(spots).sort((a, b) => tb.last[b] - tb.last[a]).map((id) => el('span', { class: 'po-chip' + (id === me ? ' me' : '') }, el('b', { text: tm(id).owner }), el('small', { text: `${pctT(tb.last[id])} last` }))))) : null) : null;
+    const gl = Math.max(1, (D.sim && D.sim.games_left) || 1), power = {}, powerLU = {};
+    for (const t of D.teams) { const L2 = RaceModel.bestLineup((D.rosters[t.id] || []).map((r) => ({ ...r, id: r.pid, team: r.nfl, v: (r.ros || 0) / gl }))); power[t.id] = L2.total; powerLU[t.id] = L2; }
+    const dummy = { teams: Object.fromEntries(D.teams.map((t) => [t.id, { odds: 0, final: null, title: null }])) };
+    let extra = []; try { extra = raceCards(dummy, power, powerLU, spots, me, () => null).filter(Boolean); } catch (e) { console.error(e); }
+    host.replaceChildren(schedCard, pathCard, ...(tbCard ? [tbCard] : []), ...extra);
+  }
   function renderRace() {
     const host = $('#race-body');
     raceLoad();
     if (!RACE) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: 'Loading every player’s projections for the rest of the season…' })));
     if (RACE.error) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: RACE.error })));
-    if (!RACE.weeks.length && !(LIVE && LIVE.week === D.league.week)) return host.replaceChildren(el('div', { class: 'card' }, el('p', { class: 'note', text: 'The regular season is over. The bracket is in League › Playoffs.' })));
+    if (D.league.week > (D.league.reg_weeks || 14)) return renderPoSched(host);
     const key = `${RACE.at}|${LIVE ? LIVE.at : ''}|${D.updated}|${JSON.stringify(raceWhat)}`;
     if (key !== raceKey) { raceModel = raceBuild(); raceKey = key; }
     const { model, base, what, picked, keyOf, lineups, spots, byes, games, power, powerLU } = raceModel;
