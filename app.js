@@ -3542,36 +3542,36 @@
     const row = (d, w, g, isA, other, loserMoves) => {
       const k = known(d);
       if (k == null) { const e = ents(d);
-        if (!e.length) return el('div', { class: 'bk-t tbd' }, el('span', { class: 'br-seed' }), el('span', { class: 'bk-nm' }, el('b', { text: 'TBD' })));
-        return el('div', { class: 'bk-t tbd' + (e[0][0] === me ? ' me' : ''), title: e.map(([id, p]) => `${tm(id).owner} ${pctT(p)}`).join(' · ') }, el('span', { class: 'br-seed', text: seedOf[e[0][0]] }),
-          el('span', { class: 'bk-nm' }, el('b', { text: `${tm(e[0][0]).owner}?` }), el('small', { text: `${pctT(e[0][1])}${e.length > 1 ? ' · or ' + e.slice(1, 3).map(([id, p]) => `${tm(id).owner} ${pctT(p)}`).join(', ') : ''}` })), el('span', { class: 'bk-sc muted', text: '' })); }
+        if (!e.length) return el('div', { class: 'pb-t tbd' }, el('span', { class: 'br-seed' }), el('span', { class: 'pb-nm' }, el('b', { text: 'TBD' })));
+        return el('div', { class: 'pb-t tbd' + (e[0][0] === me ? ' me' : ''), title: e.map(([id, p]) => `${tm(id).owner} ${pctT(p)}`).join(' · ') }, el('span', { class: 'br-seed', text: seedOf[e[0][0]] }),
+          el('span', { class: 'pb-nm' }, el('b', { text: `${tm(e[0][0]).owner}?` }), el('small', { text: `${pctT(e[0][1])}${e.length > 1 ? ' · or ' + e.slice(1, 3).map(([id, p]) => `${tm(id).owner} ${pctT(p)}`).join(', ') : ''}` })), el('span', { class: 'pb-sc muted', text: '' })); }
       const fin = g && g.src === 'final', live = g && g.src === 'live', picked = g && g.src === 'pick', pw = g ? (isA ? g.p : 1 - g.p) : null;
       const sc = g ? (fin || live ? (isA ? g.sa : g.sb) : (isA ? g.ma : g.mb)) : P.proj[w][k].total;
       const won = (fin || picked) && pw === 1, lost = (fin || picked) && pw === 0;
       const moves = loserMoves ? lost : won;
-      const r2 = el('div', { class: 'bk-t' + (k === me ? ' me' : '') + (won ? ' won' : '') + (lost ? ' lost' : '') + (moves ? ' moves' : '') + (picked ? ' picked' : '') + (g && !fin ? ' tap' : ''),
+      const r2 = el('div', { class: 'pb-t' + (k === me ? ' me' : '') + (won ? ' won' : '') + (lost ? ' lost' : '') + (moves ? ' moves' : '') + (picked ? ' picked' : '') + (g && !fin ? ' tap' : ''),
         title: g && !fin ? (picked ? 'Tap again to undo' : `Tap to make ${tm(k).owner} win`) : '' },
-        el('span', { class: 'br-seed', text: seedOf[k] }), el('span', { class: 'bk-nm' }, el('b', { text: tm(k).owner }), el('small', { text: fin ? (won ? 'Won' : 'Lost') : picked ? (won ? 'Your pick' : '') : live ? `Live · ${pctT(pw)}` : g ? `${pctT(pw)} to win` : '' })),
-        el('span', { class: 'bk-sc' + (fin || live ? '' : ' proj'), title: fin || live ? '' : 'Projected points' }, sc != null ? f1(sc) : ''), moves ? el('span', { class: 'bk-mv', text: '▶' }) : null);
+        el('span', { class: 'br-seed', text: seedOf[k] }), el('span', { class: 'pb-nm' }, el('b', { text: tm(k).owner }), el('small', { text: fin ? (won ? 'Won' : 'Lost') : picked ? (won ? 'Your pick' : '') : live ? `Live · ${pctT(pw)}` : g ? `${pctT(pw)} to win` : '' })),
+        el('span', { class: 'pb-sc' + (fin || live ? '' : ' proj'), title: fin || live ? '' : 'Projected points' }, sc != null ? f1(sc) : ''), moves ? el('span', { class: 'pb-mv', text: '▶' }) : null);
       if (g && !fin) r2.onclick = () => { const key = poKey(k, other, w); if (poPick[key] === k) delete poPick[key]; else poPick[key] = k; renderRace(); };
       return r2;
     };
     const match = (dA, dB, w, g, label, loserMoves) => { const a = known(dA), b = known(dB);
-      return el('div', { class: 'bk-m' }, label ? el('small', { class: 'bk-lab', text: label }) : null, row(dA, w, a != null && b != null ? g : null, true, b, loserMoves), row(dB, w, a != null && b != null ? g : null, false, a, loserMoves)); };
-    const byeBox = (id) => el('div', { class: 'bk-m' }, el('small', { class: 'bk-lab', text: `${ord(seedOf[id])} seed` }), el('div', { class: 'bk-t moves' + (id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: seedOf[id] }), el('span', { class: 'bk-nm' }, el('b', { text: tm(id).owner }), el('small', { text: 'First-round bye' })), el('span', { class: 'bk-sc' }), el('span', { class: 'bk-mv', text: '▶' })),
-      el('div', { class: 'bk-t bye' }, el('span', { class: 'br-seed' }), el('span', { class: 'bk-nm' }, el('small', { text: 'BYE' }))));
+      return el('div', { class: 'pb-m' }, label ? el('small', { class: 'pb-lab', text: label }) : null, row(dA, w, a != null && b != null ? g : null, true, b, loserMoves), row(dB, w, a != null && b != null ? g : null, false, a, loserMoves)); };
+    const byeBox = (id) => el('div', { class: 'pb-m' }, el('small', { class: 'pb-lab', text: `${ord(seedOf[id])} seed` }), el('div', { class: 'pb-t moves' + (id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: seedOf[id] }), el('span', { class: 'pb-nm' }, el('b', { text: tm(id).owner }), el('small', { text: 'First-round bye' })), el('span', { class: 'pb-sc' }), el('span', { class: 'pb-mv', text: '▶' })),
+      el('div', { class: 'pb-t bye' }, el('span', { class: 'br-seed' }), el('span', { class: 'pb-nm' }, el('small', { text: 'BYE' }))));
     const one = (id) => ({ [id]: 1 });
-    const col = (head, ...kids) => el('div', { class: 'bk-col' }, el('div', { class: 'bk-h', text: head }), el('div', { class: 'bk-body' }, ...kids));
-    const pair = (...kids) => el('div', { class: 'bk-pair' }, ...kids);
+    const col = (head, ...kids) => el('div', { class: 'pb-col' }, el('div', { class: 'pb-h', text: head }), el('div', { class: 'pb-body' }, ...kids));
+    const pair = (...kids) => el('div', { class: 'pb-pair' }, ...kids);
     const sOpp = (i) => Object.fromEntries(semis[i].opts.map((o) => [o.id, o.px]));
     const semiG = (i) => (semis[i].opts.length === 1 ? semis[i].opts[0].g : null);
     const finalG = finals.length === 1 ? finals[0].g : null;
     const champ = finalG && (finalG.src === 'final' || finalG.src === 'pick') ? (finalG.p === 1 ? finals[0].a : finals[0].b) : null;
     const top = Object.entries(title).map(([id, p]) => [Number(id), p]).sort((a, b) => b[1] - a[1]);
-    const champBox = el('div', { class: 'bk-m bk-champ' }, el('small', { class: 'bk-lab', text: champ ? (finalG.src === 'final' ? 'Champion' : 'Champion (your picks)') : 'Title odds' }),
-      ...(champ ? [el('div', { class: 'bk-t won' + (champ === me ? ' me' : '') }, el('span', { class: 'bk-trophy', text: '🏆' }), el('span', { class: 'bk-nm' }, el('b', { text: tm(champ).owner }), el('small', { text: tm(champ).name })))]
-        : top.slice(0, 4).map(([id, p]) => el('div', { class: 'bk-t' + (id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: seedOf[id] }), el('span', { class: 'bk-nm' }, el('b', { text: tm(id).owner })), el('span', { class: 'bk-sc', text: pctT(p) })))));
-    const winners = el('div', { class: 'bk' },
+    const champBox = el('div', { class: 'pb-m pb-champ' }, el('small', { class: 'pb-lab', text: champ ? (finalG.src === 'final' ? 'Champion' : 'Champion (your picks)') : 'Title odds' }),
+      ...(champ ? [el('div', { class: 'pb-t won' + (champ === me ? ' me' : '') }, el('span', { class: 'pb-trophy', text: '🏆' }), el('span', { class: 'pb-nm' }, el('b', { text: tm(champ).owner }), el('small', { text: tm(champ).name })))]
+        : top.slice(0, 4).map(([id, p]) => el('div', { class: 'pb-t' + (id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: seedOf[id] }), el('span', { class: 'pb-nm' }, el('b', { text: tm(id).owner })), el('span', { class: 'pb-sc', text: pctT(p) })))));
+    const winners = el('div', { class: 'pb' },
       col(`Week ${W1} · Round 1`, pair(byeBox(S[0]), match(one(S[3]), one(S[4]), W1, q45, '4 vs 5')), pair(byeBox(S[1]), match(one(S[2]), one(S[5]), W1, q36, '3 vs 6'))),
       col(`Week ${W2} · Semifinals`, pair(match(one(S[0]), sOpp(0), W2, semiG(0), `1 vs 4/5 winner`), match(one(S[1]), sOpp(1), W2, semiG(1), `2 vs 3/6 winner`))),
       col(`Week ${W3} · Championship`, match(semis[0].reach, semis[1].reach, W3, finalG, 'Title game')),
@@ -3581,21 +3581,21 @@
       const tbG = tb.games.length === 1 ? tb.games[0].g : null;
       const lastG = tbG && (tbG.src === 'final' || tbG.src === 'pick') ? (tbG.p === 1 ? tb.games[0].b : tb.games[0].a) : null;
       const lastTop = Object.entries(tb.last).map(([id, p]) => [Number(id), p]).sort((a, b) => b[1] - a[1]);
-      toilet = el('div', {}, el('h4', { class: 'bk-sub', text: '🚽 Toilet Bowl · the loser moves on' }),
-        el('div', { class: 'bk toilet' },
+      toilet = el('div', {}, el('h4', { class: 'pb-sub', text: '🚽 Toilet Bowl · the loser moves on' }),
+        el('div', { class: 'pb toilet' },
           col(`Week ${W1}`, pair(match(one(cons[0].h), one(cons[0].a), W1, cons[0].g, `${seedOf[cons[0].h]} vs ${seedOf[cons[0].a]}`, true), match(one(cons[1].h), one(cons[1].a), W1, cons[1].g, `${seedOf[cons[1].h]} vs ${seedOf[cons[1].a]}`, true))),
           col(`Week ${W2} · Toilet Bowl`, match(tb.sides[0], tb.sides[1], W2, tbG, 'Loser finishes last', true)),
-          col('Dead last', el('div', { class: 'bk-m bk-champ last' }, el('small', { class: 'bk-lab', text: lastG ? 'Last place' : 'Chance of last' }),
-            ...(lastG ? [el('div', { class: 'bk-t lost' + (lastG === me ? ' me' : '') }, el('span', { class: 'bk-trophy', text: '🚽' }), el('span', { class: 'bk-nm' }, el('b', { text: tm(lastG).owner }), el('small', { text: tm(lastG).name })))]
-              : lastTop.map(([id, p]) => el('div', { class: 'bk-t' + (id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: seedOf[id] }), el('span', { class: 'bk-nm' }, el('b', { text: tm(id).owner })), el('span', { class: 'bk-sc', text: pctT(p) }))))))));
+          col('Dead last', el('div', { class: 'pb-m pb-champ last' }, el('small', { class: 'pb-lab', text: lastG ? 'Last place' : 'Chance of last' }),
+            ...(lastG ? [el('div', { class: 'pb-t lost' + (lastG === me ? ' me' : '') }, el('span', { class: 'pb-trophy', text: '🚽' }), el('span', { class: 'pb-nm' }, el('b', { text: tm(lastG).owner }), el('small', { text: tm(lastG).name })))]
+              : lastTop.map(([id, p]) => el('div', { class: 'pb-t' + (id === me ? ' me' : '') }, el('span', { class: 'br-seed', text: seedOf[id] }), el('span', { class: 'pb-nm' }, el('b', { text: tm(id).owner })), el('span', { class: 'pb-sc', text: pctT(p) }))))))));
     }
     const nPick = Object.keys(poPick).length;
     const reset = nPick ? el('button', { class: 'btn ghost', type: 'button', text: 'Reset picks' }) : null;
     if (reset) reset.onclick = () => { poPick = {}; renderRace(); };
-    return el('div', { class: 'card bk-card' + (nPick ? ' active' : '') },
+    return el('div', { class: 'card pb-card' + (nPick ? ' active' : '') },
       el('div', { class: 'row-head' }, el('h3', { text: nPick ? `Bracket · ${nPick} pick${nPick === 1 ? '' : 's'}` : 'Bracket' }), reset || el('span', { class: 'pill', text: `Weeks ${W1}–${W3}` })),
       el('p', { class: 'note', text: nPick ? 'Showing the bracket with your picks. Everything else on this tab follows them too. Tap a pick again to undo it.' : 'Who moves on each week. ▶ = advancing. A slot that isn’t set yet shows the most likely team with its odds (and who else could land there); numbers in the boxes are projected points until games start. Tap any team to make them win and see how the rest plays out.' }),
-      el('div', { class: 'bk-wrap' }, winners), toilet ? el('div', { class: 'bk-wrap' }, toilet) : null);
+      el('div', { class: 'pb-wrap' }, winners), toilet ? el('div', { class: 'pb-wrap' }, toilet) : null);
   }
   function renderPoSched(host) {
     const P = poBuild(), { wks, S, spots, proj, q36, q45, semis, finals, title, reachF, reachS, cons, tb } = P, [W1, W2, W3] = wks;
