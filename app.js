@@ -3494,11 +3494,10 @@
     }
     // one game: actual result, live odds, ESPN's matchup odds this week, or projected lineups
     const po = D.po_games || [];
-    const game = (a, b, w) => {
+    const game0 = (a, b, w) => {
       const m = po.find((x) => x.wk === w && ((x.h === a && x.a === b) || (x.h === b && x.a === a)));
       const flip = m && m.h !== a;
       if (m && m.win && m.win !== 'UNDECIDED') { const aw = (m.win === 'HOME') !== flip; return { p: aw ? 1 : 0, sa: flip ? m.ap : m.hp, sb: flip ? m.hp : m.ap, src: 'final' }; }
-      const pk = poPick[poKey(a, b, w)]; if (pk === a || pk === b) return { p: pk === a ? 1 : 0, ma: proj[w][a].total, mb: proj[w][b].total, src: 'pick' };
       if (LIVE && LIVE.week === w) { const g = LIVE.games.find((x) => (x.h.id === a && x.a.id === b) || (x.h.id === b && x.a.id === a));
         if (g) { const f = g.h.id !== a, A = f ? g.a : g.h, B = f ? g.h : g.a; const p = f ? 1 - g.hwin : g.hwin; return { p: g.done ? (A.pts > B.pts ? 1 : 0) : p, sa: A.pts, sb: B.pts, ma: A.exp, mb: B.exp, src: g.done ? 'final' : A.pts || B.pts ? 'live' : 'espn' }; } }
       if (w === L.week) { const g = (D.matchups || []).find((x) => x.wk === w && ((x.h === a && x.a === b) || (x.h === b && x.a === a)));
@@ -3506,6 +3505,9 @@
       const ma = proj[w][a].total, mb = proj[w][b].total;
       return { p: RaceModel.phi((ma - mb) / (sd * Math.SQRT2)), ma, mb, src: 'proj', est: proj[w][a].est || proj[w][b].est };
     };
+    // a game you picked keeps its projected scores, the winner is just set
+    const game = (a, b, w) => { const g = game0(a, b, w), pk = poPick[poKey(a, b, w)];
+      return g.src !== 'final' && (pk === a || pk === b) ? { ...g, ma: g.ma ?? g.sa, mb: g.mb ?? g.sb, p: pk === a ? 1 : 0, src: 'pick' } : g; };
     const [W1, W2, W3] = wks, S = seeds;
     // round 1: 3 v 6 and 4 v 5; semis: 1 v the 4/5 winner, 2 v the 3/6 winner
     const q36 = game(S[2], S[5], W1), q45 = game(S[3], S[4], W1);
