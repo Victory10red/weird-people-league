@@ -828,7 +828,7 @@
       g.append('circle').attr('cx', (r) => x(r.exp_w)).attr('r', 5).attr('fill', css('--panel')).attr('stroke', css('--muted')).attr('stroke-width', 1.5);
       g.append('circle').attr('cx', (r) => x(r.w)).attr('r', 5).attr('fill', (r) => (r.id === team ? css('--accent') : css('--fg')));
       g.append('rect').attr('x', 0).attr('y', -12).attr('width', w).attr('height', 24).attr('fill', 'transparent').call((s) => hover(s, (r) => r.name, (r) => `${r.w}-${r.l} actual · ${f1(r.exp_w)} wins earned · luck ${signed(r.luck)}`)); }
-    drawBump($('#c-bump'));
+    renderBumpCard();
     drawSwapGrid($('#c-swapgrid'));
     drawScatter($('#c-scatter'));
     hbars($('#c-bench'), [...D.teams].sort((a, b) => a.bench_lost - b.bench_lost), { label: (r) => r.name, value: (r) => r.bench_lost, fmt: (v) => f1(v), color: (r) => (r.id === team ? css('--accent') : css('--bar')), bold: (r) => r.id === team, tipHead: (r) => r.name, tipBody: (r) => `${f1(r.bench_lost)} pts left on the bench · ${pct(r.eff)} of best possible · best-lineup record ${r.whatif.opt_wins}-${D.league.done.length - r.whatif.opt_wins}` });
@@ -882,24 +882,52 @@
           return on ? [tr, detail(r)] : [tr]; })))));
   }
 
+  // standings place after every week: wins (a tie is half), then points for
+  function placeByWeek() {
+    const reg = D.league.reg_weeks || 14, weeks = D.league.done.filter((w) => w <= reg), out = [];
+    const rec = Object.fromEntries(D.teams.map((t) => [t.id, { w: 0, l: 0, t: 0, pf: 0 }]));
+    for (const wk of weeks) {
+      for (const t of D.teams) { const x = (t.weeks || []).find((y) => y.wk === wk); if (!x) continue; const r = rec[t.id]; r.pf += x.pts || 0;
+        if (x.pts > x.opp_pts) r.w++; else if (x.pts < x.opp_pts) r.l++; else r.t++; }
+      const order = D.teams.map((t) => t.id).sort((a, b) => (rec[b].w + rec[b].t / 2) - (rec[a].w + rec[a].t / 2) || rec[b].pf - rec[a].pf);
+      order.forEach((id, i) => { const r = rec[id]; out.push({ wk, id, rank: i + 1, w: r.w, l: r.l, t: r.t, pf: r.pf }); });
+    }
+    return out;
+  }
+  let bumpMode = 'standings';
   function drawBump(host) {
-    const pts = D.power_by_week || []; if (!pts.length) return empty(host, 'No games yet.');
-    const weeks = [...new Set(pts.map((p) => p.wk))], n = D.teams.length;
-    const w = W(host), h = Math.max(220, n * 24 + 30), svg = svgIn(host, w, h);
-    const names = D.teams.map((t) => t.name);
-    const lw = Math.min(textW(svg, names) + 14, w * 0.38);
-    const x = d3.scalePoint(weeks, [24, w - lw]), y = d3.scaleLinear([1, n], [16, h - 20]);
-    svg.selectAll('text.w').data(weeks).join('text').attr('class', 'muted w').attr('x', (d) => x(d)).attr('y', h - 4).attr('text-anchor', 'middle').text((d) => 'W' + d);
-    for (let r = 1; r <= n; r++) svg.append('text').attr('class', 'muted').attr('x', 8).attr('y', y(r)).attr('dy', '.35em').attr('text-anchor', 'middle').text(r);
-    const focus = bumpFocus ?? team;
+    const std = bumpMode === 'standings', pts = std ? placeByWeek() : (D.power_by_week || []);
+    if (!pts.length) return empty(host, 'No games yet.');
+    const weeks = [...new Set(pts.map((p) => p.wk))], n = D.teams.length, spots = D.league.playoff_teams || 6;
+    const w = W(host), h = Math.max(240, n * 28 + 34), svg = svgIn(host, w, h);
+    const lw = Math.min(textW(svg, D.teams.map((t) => t.owner)) + 16, w * 0.3);
+    const x = d3.scalePoint(weeks, [26, w - lw]), y = d3.scaleLinear([1, n], [16, h - 24]);
+    const pal = d3.schemeTableau10, colOf = Object.fromEntries([...D.teams].sort((a, b) => a.id - b.id).map((t, i) => [t.id, pal[i % pal.length]]));
+    svg.selectAll('text.w').data(weeks).join('text').attr('class', 'muted w').attr('x', (d) => x(d)).attr('y', h - 6).attr('text-anchor', 'middle').style('font-size', '10.5px').text((d) => (x.step() >= 26 ? 'W' + d : d));
+    for (let r = 1; r <= n; r++) svg.append('text').attr('class', 'muted').attr('x', 9).attr('y', y(r)).attr('dy', '.35em').attr('text-anchor', 'middle').style('font-size', '10.5px').text(r);
+    if (std && spots < n) { const cy = (y(spots) + y(spots + 1)) / 2;
+      svg.append('line').attr('x1', 20).attr('x2', w - lw + 4).attr('y1', cy).attr('y2', cy).attr('stroke', css('--muted')).attr('stroke-dasharray', '4 4').attr('stroke-opacity', 0.6);
+      svg.append('text').attr('class', 'muted').attr('x', w - lw + 4).attr('y', cy - 4).attr('text-anchor', 'end').style('font-size', '9.5px').text('playoff line'); }
+    const focus = bumpFocus;
     const series = d3.groups(pts, (p) => p.id);
-    const line = d3.line().x((p) => x(p.wk)).y((p) => y(p.rank));
-    const col = (id) => (id === focus ? css('--accent') : css('--muted'));
-    const g = svg.selectAll('g.s').data(series).join('g').attr('class', 's').style('opacity', ([id]) => (focus && id !== focus ? 0.28 : 1));
-    g.append('path').attr('d', ([, v]) => line(v)).attr('fill', 'none').attr('stroke', ([id]) => col(id)).attr('stroke-width', ([id]) => (id === focus ? 3 : 1.6)).attr('stroke-linejoin', 'round').attr('stroke-linecap', 'round');
-    g.selectAll('circle').data(([, v]) => v).join('circle').attr('cx', (p) => x(p.wk)).attr('cy', (p) => y(p.rank)).attr('r', 3).attr('fill', (p) => col(p.id)).call((s) => hover(s, (p) => `${tm(p.id).name} · week ${p.wk}`, (p) => `${ord(p.rank)} by all-play · ${f1(p.pf)} total pts`));
-    g.append('text').attr('x', ([, v]) => x(v[v.length - 1].wk) + 8).attr('y', ([, v]) => y(v[v.length - 1].rank)).attr('dy', '.35em').text(([id]) => tm(id).name).style('font-weight', ([id]) => (id === focus ? 700 : null)).style('cursor', 'pointer')
-      .on('click', (ev, [id]) => { bumpFocus = bumpFocus === id ? null : id; drawBump(host); });
+    const line = d3.line().x((p) => x(p.wk)).y((p) => y(p.rank)).curve(d3.curveMonotoneX);
+    const g = svg.selectAll('g.s').data(series).join('g').attr('class', 's').style('opacity', ([id]) => (focus && id !== focus ? 0.18 : 1));
+    const wid = (id) => (id === focus ? 3.5 : id === team ? 3 : 2);
+    g.append('path').attr('d', ([, v]) => line(v)).attr('fill', 'none').attr('stroke', ([id]) => colOf[id]).attr('stroke-width', ([id]) => wid(id)).attr('stroke-linejoin', 'round').attr('stroke-linecap', 'round');
+    g.selectAll('circle').data(([, v]) => v).join('circle').attr('cx', (p) => x(p.wk)).attr('cy', (p) => y(p.rank)).attr('r', (p) => (p.id === team || p.id === focus ? 4 : 3)).attr('fill', (p) => colOf[p.id]).attr('stroke', css('--panel')).attr('stroke-width', 1)
+      .call((s) => hover(s, (p) => `${tm(p.id).owner} · after week ${p.wk}`, (p) => (std ? `${ord(p.rank)} in the standings · ${p.w}-${p.l}${p.t ? '-' + p.t : ''} · ${f1(p.pf)} pts` : `${ord(p.rank)} by all-play · ${f1(p.pf)} total pts`)));
+    g.append('text').attr('x', ([, v]) => x(v[v.length - 1].wk) + 8).attr('y', ([, v]) => y(v[v.length - 1].rank)).attr('dy', '.35em').attr('fill', ([id]) => colOf[id]).style('font-size', '12px')
+      .text(([id]) => tm(id).owner).style('font-weight', ([id]) => (id === focus || id === team ? 700 : 600)).style('cursor', 'pointer');
+    g.style('cursor', 'pointer').on('click', (ev, [id]) => { bumpFocus = bumpFocus === id ? null : id; drawBump(host); });
+  }
+  // the place-by-week card: standings or all-play, with a toggle
+  function renderBumpCard() {
+    const host = $('#c-bump'); if (!host) return;
+    const card = host.closest('.card'), seg = card && card.querySelector('.bump-seg');
+    if (seg) seg.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.m === bumpMode)); b.onclick = () => { bumpMode = b.dataset.m; renderBumpCard(); }; });
+    const note = card && card.querySelector('.bump-note');
+    if (note) note.textContent = bumpMode === 'standings' ? 'Where everyone sat in the standings after each week (wins, then points for as the tiebreaker). Dashed line = the playoff cut. Tap a line or name to highlight it; tap again to show everyone.' : 'Rank by all-play record to date: your score against every team, every week. Takes schedule luck out. Tap a line or name to highlight it.';
+    drawBump(host);
   }
 
   function drawSwapGrid(host) {
