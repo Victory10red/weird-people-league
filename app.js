@@ -910,7 +910,7 @@
       svg.append('text').attr('class', 'muted').attr('x', w - lw + 4).attr('y', cy - 4).attr('text-anchor', 'end').style('font-size', '9.5px').text('playoff line'); }
     const focus = bumpFocus;
     const series = d3.groups(pts, (p) => p.id);
-    const line = d3.line().x((p) => x(p.wk)).y((p) => y(p.rank)).curve(d3.curveMonotoneX);
+    const line = d3.line().x((p) => x(p.wk)).y((p) => y(p.rank)).curve(d3.curveBumpX);
     const g = svg.selectAll('g.s').data(series).join('g').attr('class', 's').style('opacity', ([id]) => (focus && id !== focus ? 0.18 : 1));
     const wid = (id) => (id === focus ? 3.5 : id === team ? 3 : 2);
     g.append('path').attr('d', ([, v]) => line(v)).attr('fill', 'none').attr('stroke', ([id]) => colOf[id]).attr('stroke-width', ([id]) => wid(id)).attr('stroke-linejoin', 'round').attr('stroke-linecap', 'round');
