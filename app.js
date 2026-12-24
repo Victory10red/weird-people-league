@@ -903,11 +903,11 @@
     const lw = Math.min(textW(svg, D.teams.map((t) => t.owner)) + 16, w * 0.3);
     const x = d3.scalePoint(weeks, [26, w - lw]), y = d3.scaleLinear([1, n], [16, h - 24]);
     const pal = d3.schemeTableau10, colOf = Object.fromEntries([...D.teams].sort((a, b) => a.id - b.id).map((t, i) => [t.id, pal[i % pal.length]]));
-    svg.selectAll('text.w').data(weeks).join('text').attr('class', 'muted w').attr('x', (d) => x(d)).attr('y', h - 6).attr('text-anchor', 'middle').style('font-size', '10.5px').text((d) => (x.step() >= 26 ? 'W' + d : d));
-    for (let r = 1; r <= n; r++) svg.append('text').attr('class', 'muted').attr('x', 9).attr('y', y(r)).attr('dy', '.35em').attr('text-anchor', 'middle').style('font-size', '10.5px').text(r);
+    svg.selectAll('text.w').data(weeks).join('text').attr('class', 'muted w').attr('fill', css('--muted')).attr('x', (d) => x(d)).attr('y', h - 6).attr('text-anchor', 'middle').style('font-size', '10.5px').text((d) => (x.step() >= 26 ? 'W' + d : d));
+    for (let r = 1; r <= n; r++) svg.append('text').attr('class', 'muted').attr('fill', css('--muted')).attr('x', 9).attr('y', y(r)).attr('dy', '.35em').attr('text-anchor', 'middle').style('font-size', '10.5px').text(r);
     if (std && spots < n) { const cy = (y(spots) + y(spots + 1)) / 2;
       svg.append('line').attr('x1', 20).attr('x2', w - lw + 4).attr('y1', cy).attr('y2', cy).attr('stroke', css('--muted')).attr('stroke-dasharray', '4 4').attr('stroke-opacity', 0.6);
-      svg.append('text').attr('class', 'muted').attr('x', w - lw + 4).attr('y', cy - 4).attr('text-anchor', 'end').style('font-size', '9.5px').text('playoff line'); }
+      svg.append('text').attr('class', 'muted').attr('fill', css('--muted')).attr('x', w - lw + 4).attr('y', cy - 4).attr('text-anchor', 'end').style('font-size', '9.5px').text('playoff line'); }
     const focus = bumpFocus;
     const series = d3.groups(pts, (p) => p.id);
     const line = d3.line().x((p) => x(p.wk)).y((p) => y(p.rank)).curve(d3.curveBumpX);
@@ -927,7 +927,34 @@
     if (seg) seg.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.m === bumpMode)); b.onclick = () => { bumpMode = b.dataset.m; renderBumpCard(); }; });
     const note = card && card.querySelector('.bump-note');
     if (note) note.textContent = bumpMode === 'standings' ? 'Where everyone sat in the standings after each week (wins, then points for as the tiebreaker). Dashed line = the playoff cut. Tap a line or name to highlight it; tap again to show everyone.' : 'Rank by all-play record to date: your score against every team, every week. Takes schedule luck out. Tap a line or name to highlight it.';
+    const sh = card && card.querySelector('.bump-share');
+    if (sh) sh.onclick = () => shareBump(sh);
     drawBump(host);
+  }
+  // turn the chart into a PNG (always drawn 900px wide) and open the phone's share sheet, or download it
+  async function shareBump(btn) {
+    const label = btn.textContent; btn.disabled = true; btn.textContent = 'Making image…';
+    try {
+      const off = el('div', { style: 'position:absolute;left:-10000px;top:0;width:900px' }); document.body.append(off);
+      drawBump(off); const svg = off.querySelector('svg'); const vb = svg.viewBox.baseVal, w = vb.width, h = vb.height; off.remove();
+      const pad = 28, head = 66, foot = 30, W2 = w + pad * 2, H2 = h + head + foot;
+      const bg = css('--panel') || '#fff', fg = css('--fg') || '#111', mu = css('--muted') || '#666';
+      const std = bumpMode === 'standings', yr = D.league.year || '';
+      const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const title = `${D.league.name || 'League'} · ${std ? 'Standings' : 'All-play rank'} every week`;
+      const sub = std ? `${yr} regular season · place after each week · dashed line = playoff cut` : `${yr} regular season · rank by record against every team every week`;
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); svg.setAttribute('x', pad); svg.setAttribute('y', head); svg.setAttribute('width', w); svg.setAttribute('height', h);
+      const xml = `<svg xmlns="http://www.w3.org/2000/svg" width="${W2}" height="${H2}" viewBox="0 0 ${W2} ${H2}" font-family="Inter, Helvetica, Arial, sans-serif"><rect width="100%" height="100%" fill="${bg}"/>`
+        + `<text x="${pad}" y="34" font-size="21" font-weight="700" fill="${fg}">${esc(title)}</text><text x="${pad}" y="54" font-size="13" fill="${mu}">${esc(sub)}</text>`
+        + new XMLSerializer().serializeToString(svg) + `<text x="${W2 - pad}" y="${H2 - 10}" font-size="11" fill="${mu}" text-anchor="end">Weird People League HQ</text></svg>`;
+      const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml); await img.decode();
+      const k = 2, cv = document.createElement('canvas'); cv.width = W2 * k; cv.height = H2 * k; const ctx = cv.getContext('2d'); ctx.scale(k, k); ctx.drawImage(img, 0, 0);
+      const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+      const file = new File([blob], std ? 'standings-every-week.png' : 'all-play-every-week.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); } catch (e) { if (e.name !== 'AbortError') throw e; } }
+      else { const a = el('a', { href: URL.createObjectURL(blob), download: file.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    } catch (e) { console.error(e); alert('Couldn’t make the image on this device.'); }
+    finally { btn.disabled = false; btn.textContent = label; }
   }
 
   function drawSwapGrid(host) {

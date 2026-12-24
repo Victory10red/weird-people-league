@@ -1006,3 +1006,6 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .pb-champ.last .pb-t { grid-template-columns: 22px 1fr auto; }
 .pb-trophy { font-size: 18px; text-align: center; }
 .pb-sub { margin: 18px 0 4px; font-size: 14px; }
+.bump-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.bump-tools .seg { margin-bottom: 0; }
+.bump-share { padding: 4px 10px; font-size: 12px; }
