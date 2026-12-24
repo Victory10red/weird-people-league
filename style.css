@@ -1009,3 +1009,4 @@ body.tv #tv-exit { top: auto; bottom: 14px; right: auto; left: 18px; }
 .bump-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .bump-tools .seg { margin-bottom: 0; }
 .bump-share { padding: 4px 10px; font-size: 12px; }
+.row-head:has(.bump-tools) { flex-wrap: wrap; }
